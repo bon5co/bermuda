@@ -817,7 +817,12 @@ func (r *Runner) watchIdle(ctx context.Context, agent, runDir string, deadline t
 		if _, err := os.Stat(filepath.Join(runDir, "result.json")); err == nil {
 			return last
 		}
-		if ag, err := r.Herdr.AgentGet(ctx, agent); err == nil {
+		// The lookup shares the watch's budget: a herdr call that hangs must
+		// not hold the run open past the deadline the job declared.
+		getCtx, cancel := context.WithDeadline(ctx, deadline)
+		ag, err := r.Herdr.AgentGet(getCtx, agent)
+		cancel()
+		if err == nil {
 			last = ag.AgentStatus
 			if last == herdrcli.StatusDone || last == herdrcli.StatusBlocked {
 				return last
