@@ -582,6 +582,15 @@ func (r *Runner) promptAndClassify(ctx context.Context, run *Run, job Job, runDi
 	// resultless at the moment we went blind.
 	if lostSight(promptErr) {
 		r.awaitResult(ctx, runDir, deadline)
+	} else if promptErr == nil && status == herdrcli.StatusIdle {
+		// Idle is the end of a turn, not of a run. An agent that ends its
+		// turn waiting on a background task is re-invoked when that task
+		// exits, and goes on to finish. Parking it here handed a live agent
+		// to overwatch, which retried it into the worktree the first agent
+		// was still using; the first one merged its PR and removed that
+		// worktree six minutes later, under the retry.
+		run.Status = r.watchIdle(ctx, run.AgentName, runDir, deadline)
+		status = run.Status
 	}
 
 	// Archive the transcript for humans regardless of outcome. It is never read
@@ -783,6 +792,52 @@ func (r *Runner) awaitResult(ctx context.Context, runDir string, deadline time.T
 		select {
 		case <-ctx.Done():
 			return
+		case <-time.After(wait):
+		}
+	}
+}
+
+// watchIdle keeps watching an agent that settled idle without writing
+// result.json, until the file appears, the agent can no longer produce it, or
+// the deadline passes. It returns the agent's last observed status.
+//
+// Only two observations end the watch early. "done" means the session exited,
+// so nothing more can be written. "blocked" means the agent went back to work
+// and is now waiting on a human, which is its own park reason. An idle or
+// working agent is still alive and may yet finish; so may one herdr briefly
+// fails to report, so a failed lookup keeps watching the file rather than
+// declaring the run resultless.
+func (r *Runner) watchIdle(ctx context.Context, agent, runDir string, deadline time.Time) herdrcli.AgentStatus {
+	poll := r.ResultPoll
+	if poll <= 0 {
+		poll = defaultResultPoll
+	}
+	last := herdrcli.StatusIdle
+	for {
+		if _, err := os.Stat(filepath.Join(runDir, "result.json")); err == nil {
+			return last
+		}
+		// The lookup shares the watch's budget: a herdr call that hangs must
+		// not hold the run open past the deadline the job declared.
+		getCtx, cancel := context.WithDeadline(ctx, deadline)
+		ag, err := r.Herdr.AgentGet(getCtx, agent)
+		cancel()
+		if err == nil {
+			last = ag.AgentStatus
+			if last == herdrcli.StatusDone || last == herdrcli.StatusBlocked {
+				return last
+			}
+		}
+		if !time.Now().Before(deadline) {
+			return last
+		}
+		wait := poll
+		if left := time.Until(deadline); left < wait {
+			wait = left
+		}
+		select {
+		case <-ctx.Done():
+			return last
 		case <-time.After(wait):
 		}
 	}
