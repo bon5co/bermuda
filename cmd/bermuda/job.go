@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/bon5co/bermuda/v3/internal/flow"
-	"github.com/bon5co/bermuda/v3/internal/herdrcli"
 	"github.com/bon5co/bermuda/v3/internal/runner"
 	"github.com/bon5co/bermuda/v3/internal/store"
 )
@@ -731,7 +730,7 @@ func disableOneShot(ctx context.Context, s *store.Store, j store.Job, run *runne
 
 // executePrompt runs a single-prompt job as one agent.
 func executePrompt(ctx context.Context, s *store.Store, j store.Job, trigger string) (*runner.Run, error) {
-	r := &runner.Runner{Herdr: herdrcli.New(), StateDir: stateDir()}
+	r := &runner.Runner{Herdr: hrdBackend(), StateDir: stateDir()}
 	runID := newRunID(j.ID)
 
 	// Record the run as started before doing any work. Without this a long run

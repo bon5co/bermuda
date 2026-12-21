@@ -13,7 +13,6 @@ import (
 
 	"github.com/bon5co/bermuda/v3/internal/checklist"
 	"github.com/bon5co/bermuda/v3/internal/flow"
-	"github.com/bon5co/bermuda/v3/internal/herdrcli"
 	"github.com/bon5co/bermuda/v3/internal/runner"
 	"github.com/bon5co/bermuda/v3/internal/store"
 )
@@ -340,7 +339,7 @@ func runFlow(ctx context.Context, s *store.Store, j store.Job, rec store.Run, op
 	}
 	briefFlowSpace(ctx, s, space, def, rec, resumed)
 
-	r := &runner.Runner{Herdr: herdrcli.New(), StateDir: stateDir()}
+	r := &runner.Runner{Herdr: hrdBackend(), StateDir: stateDir()}
 	w := &runner.Flow{
 		Launch: r.ExecuteIn,
 		Space:  space,

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/bon5co/bermuda/v3/internal/herdr"
 	"github.com/bon5co/bermuda/v3/internal/herdrcli"
 	"github.com/bon5co/bermuda/v3/internal/lockfile"
 	"github.com/bon5co/bermuda/v3/internal/statefs"
@@ -57,7 +58,7 @@ const lockWait = 3 * time.Second
 
 // EnsureWorkspace returns the workspace bermuda owns, creating it if it has
 // none, and never adopting one it did not create.
-func EnsureWorkspace(ctx context.Context, h *herdrcli.Client, stateDir, cwd string) (*herdrcli.Workspace, error) {
+func EnsureWorkspace(ctx context.Context, h herdr.Backend, stateDir, cwd string) (*herdrcli.Workspace, error) {
 	if ws := ownedWorkspace(ctx, h, stateDir); ws != nil {
 		return ws, nil
 	}
@@ -95,7 +96,7 @@ func EnsureWorkspace(ctx context.Context, h *herdrcli.Client, stateDir, cwd stri
 
 // ownedWorkspace returns the recorded space if herdr still has it under
 // bermuda's name, and nil for every other answer.
-func ownedWorkspace(ctx context.Context, h *herdrcli.Client, stateDir string) *herdrcli.Workspace {
+func ownedWorkspace(ctx context.Context, h herdr.Backend, stateDir string) *herdrcli.Workspace {
 	rec, err := readWorkspaceRecord(stateDir)
 	if err != nil || rec.ID == "" {
 		return nil

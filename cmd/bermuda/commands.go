@@ -89,6 +89,8 @@ func boardCmd(argv []string) error {
 	// And the sidebar should say the board is open, and what it is watching.
 	presence := startBoardPresence(s, h)
 	defer presence.Stop()
+	// Under the hc backend the board is what runs are shown under.
+	defer hrdBoardAnchor()()
 
 	return board.Run(s, h, board.Deps{
 		Run: func(j store.Job, trigger string) error {
@@ -277,7 +279,7 @@ func ensureCmd(argv []string) error {
 		fmt.Fprintln(os.Stderr, "bermuda: ensure daemon:", err)
 	}
 
-	n, err := reconcileRuns(ctx, s, herdrcli.New())
+	n, err := reconcileRuns(ctx, s, hrdBackend())
 	if err != nil {
 		return err
 	}
