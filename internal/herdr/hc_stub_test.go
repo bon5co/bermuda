@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bon5co/bermuda/v3/internal/herdr/herdrtest"
 	"github.com/bon5co/bermuda/v3/internal/herdrcli"
 )
 
@@ -17,17 +18,10 @@ func herdrcliCode(err error, code string) bool { return herdrcli.Code(err, code)
 // Backend methods the follow-on slices own are stubs until their slice lands.
 // Each slice deletes its own rows here when it implements the method.
 func TestSliceOwnedMethodsAreStubs(t *testing.T) {
-	ctx := context.Background()
-	h := &HC{Bin: "/nonexistent/hc"}
 	calls := map[string]func() error{
 		// s1 (hc_threads.go) landed: its rows are gone.
 		// s2 (hc_run.go)
-		// s3 (hc_spaces.go)
-		"WorkspaceCreate": func() error { _, _, err := h.WorkspaceCreate(ctx, "x", "/", nil); return err },
-		"WorkspaceRename": func() error { return h.WorkspaceRename(ctx, "hc:vs-x", "y") },
-		"WorkspaceClose":  func() error { return h.WorkspaceClose(ctx, "hc:vs-x") },
-		"TabCreate":       func() error { _, err := h.TabCreate(ctx, "hc:vs-x", "l", "/", nil); return err },
-		"TabRename":       func() error { return h.TabRename(ctx, "hc:tb1", "x") },
+		// s3 (hc_spaces.go) landed: its rows are gone.
 	}
 	for name, call := range calls {
 		err := call()
@@ -42,28 +36,82 @@ func TestSliceOwnedMethodsAreStubs(t *testing.T) {
 }
 
 // Ids of a virtual space go to the spaces half, every other id to the threads
-// half; the two halves never see each other's.
+// half; the two halves never see each other's. Observed through the fake hc:
+// which core calls each id caused.
 func TestSharedMethodsDispatchOnTheIDKind(t *testing.T) {
 	ctx := context.Background()
-	h := &HC{}
-	_, err := h.PaneList(ctx, VirtualSpaceID("flow"))
-	if err == nil || !strings.Contains(err.Error(), "virtual space") {
-		t.Errorf("PaneList(virtual) = %v, want the spaces half", err)
-	}
-	for _, id := range []string{"", "hc:spa1", "w1R"} {
-		_, err = h.PaneList(ctx, id)
-		if err == nil || strings.Contains(err.Error(), "virtual") {
-			t.Errorf("PaneList(%q) = %v, want the threads half", id, err)
+	docNames := func(f *herdrtest.Fake) []string {
+		var names []string
+		for _, c := range f.RPC("doc.get") {
+			var n string
+			if err := c.Param("name", &n); err == nil {
+				names = append(names, n)
+			}
 		}
+		return names
 	}
-	_, err = h.WorkspaceGet(ctx, VirtualSpaceID("flow"))
-	if err == nil || !strings.Contains(err.Error(), "virtual space") {
-		t.Errorf("WorkspaceGet(virtual) = %v, want the spaces half", err)
+	spaceFilters := func(f *herdrtest.Fake) []string {
+		var out []string
+		for _, c := range f.RPC("terminal.list") {
+			var labels map[string]string
+			if err := c.Param("labels", &labels); err == nil {
+				out = append(out, labels[LabelSpace])
+			} else {
+				out = append(out, "")
+			}
+		}
+		return out
 	}
-	_, err = h.WorkspaceGet(ctx, "hc:spa1")
-	if err == nil || strings.Contains(err.Error(), "virtual") {
-		t.Errorf("WorkspaceGet(real) = %v, want the threads half", err)
+	setup := func(t *testing.T) (*HC, *herdrtest.Fake) {
+		h, f := fastHC(t)
+		f.OnRPC("terminal.list", herdrtest.Result(`{"hidden_finished":0,"machines":[],"terminals":[]}`))
+		f.OnRPC("doc.get", herdrtest.Result(`{"value":null,"version":0}`))
+		return h, f
 	}
+
+	t.Run("PaneList of a virtual space asks for its label", func(t *testing.T) {
+		h, f := setup(t)
+		if _, err := h.PaneList(ctx, VirtualSpaceID("flow")); err != nil {
+			t.Fatal(err)
+		}
+		if got := spaceFilters(f); len(got) != 1 || got[0] != VirtualSpaceID("flow") {
+			t.Errorf("terminal.list label filters = %q, want the virtual id", got)
+		}
+		if got := docNames(f); len(got) != 0 {
+			t.Errorf("the spaces half read documents %q; it needs only the label listing", got)
+		}
+	})
+	for _, id := range []string{"", "hc:spa1", "w1R"} {
+		t.Run("PaneList of "+id+" goes to the threads half", func(t *testing.T) {
+			h, f := setup(t)
+			if _, err := h.PaneList(ctx, id); err != nil {
+				t.Fatal(err)
+			}
+			if got := spaceFilters(f); len(got) != 1 || got[0] != "" {
+				t.Errorf("terminal.list label filters = %q, want one unfiltered listing", got)
+			}
+		})
+	}
+	t.Run("WorkspaceGet of a virtual space reads bermuda-spaces", func(t *testing.T) {
+		h, f := setup(t)
+		_, err := h.WorkspaceGet(ctx, VirtualSpaceID("flow"))
+		if !herdrcliCode(err, CodeWorkspaceGone) {
+			t.Errorf("err = %v, want the workspace_not_found class", err)
+		}
+		if got := docNames(f); len(got) != 1 || got[0] != SpacesDocName {
+			t.Errorf("documents read = %q, want [%s]", got, SpacesDocName)
+		}
+	})
+	t.Run("WorkspaceGet of a real space reads herdr-app", func(t *testing.T) {
+		h, f := setup(t)
+		_, err := h.WorkspaceGet(ctx, "hc:spa1")
+		if !herdrcliCode(err, CodeWorkspaceGone) {
+			t.Errorf("err = %v, want the workspace_not_found class", err)
+		}
+		if got := docNames(f); len(got) != 1 || got[0] != AppDocName {
+			t.Errorf("documents read = %q, want [%s]", got, AppDocName)
+		}
+	})
 }
 
 func TestMergeWorkspaces(t *testing.T) {
