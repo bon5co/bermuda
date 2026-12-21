@@ -288,16 +288,23 @@ func TestAgentNotifyDoesNotRetryOtherErrors(t *testing.T) {
 // longer.
 func TestAgentNotifyNeverSpendsMoreThanTheTotalOnOneTarget(t *testing.T) {
 	h, fake := fastHC(t)
-	h.SendRetryEvery, h.SendRetryFor, h.SendTotal = 10*time.Millisecond, time.Minute, 200*time.Millisecond
+	h.SendRetryEvery, h.SendRetryFor, h.SendTotal = 10*time.Millisecond, time.Minute, 2*time.Second
 	fake.OnCLI("send", herdrtest.CLIError("unavailable", "still starting"))
 	start := time.Now()
-	err := h.AgentNotify(context.Background(), "t7", "hi")
+	err := h.AgentNotify(context.Background(), "hc:t7", "hi")
 	if err == nil || !strings.HasPrefix(err.Error(), "not delivered: ") {
 		t.Fatalf("err = %v", err)
 	}
+	d := time.Since(start)
 	// Uncapped, the one-minute retry window would run for a minute.
-	if d := time.Since(start); d > 20*time.Second {
+	if d > 20*time.Second {
 		t.Errorf("spent %v on one target, want about the %v total", d, h.SendTotal)
+	}
+	// And the cap is what stops it, not the first refusal: it kept trying for
+	// most of the total (time only runs longer under load, so this bound is safe).
+	if d < time.Second || len(fake.CLI("send")) < 3 {
+		t.Errorf("stopped after %v and %d attempts, want it to keep retrying until about the %v total",
+			d, len(fake.CLI("send")), h.SendTotal)
 	}
 }
 
