@@ -341,6 +341,12 @@ type ThrSpaces struct {
 	// least one space, and so was the bermuda-spaces one. A list that is not
 	// complete may still be used to open threads, never to close them.
 	CanClose bool
+	// FxCanCloseReal says the real spaces alone are complete enough to close
+	// the thread of a real space that is not among them (R3): herdr-app's
+	// document was read and held at least one space. It stays true when the
+	// bermuda-spaces record could not be read; threads of virtual spaces are
+	// then left alone, never closed from this list. CanClose implies it.
+	FxCanCloseReal bool
 }
 
 // All is the real spaces followed by the virtual ones.
@@ -364,19 +370,21 @@ func (s ThrSpaces) IDs() []string {
 // A failure to read herdr-app's document is the call's error. A failure to read
 // bermuda-spaces is not: the real spaces are returned and CanClose is false,
 // because a live set without its virtual half would close the threads of spaces
-// that exist.
+// that exist. The real spaces are still complete, so FxCanCloseReal holds and the
+// caller may close the threads of real spaces that vanished (R3), never a virtual
+// space's.
 func (h *HC) ThrLiveSpaces(ctx context.Context) (ThrSpaces, error) {
 	real, err := h.thrWorkspaceList(ctx)
 	if err != nil {
 		return ThrSpaces{}, err
 	}
-	out := ThrSpaces{Real: real}
+	out := ThrSpaces{Real: real, FxCanCloseReal: len(real) >= 1}
 	virtual, err := h.thrVirtualSpaces(ctx)
 	if err != nil {
 		return out, nil
 	}
 	out.Virtual = virtual
-	out.CanClose = len(real) >= 1
+	out.CanClose = out.FxCanCloseReal
 	return out, nil
 }
 

@@ -307,3 +307,146 @@ func TestFXTUIPersistentAgentThatIsDoneIsStillReused(t *testing.T) {
 		t.Errorf("run %q, prompts %v: want the existing agent prompted once", run.PaneID, tui.prompts)
 	}
 }
+
+// ---------------------------------------------------------------- R10 OnLaunch
+
+// The hook the command layer persists the run's tab and agent name with: called
+// once the agent exists, before anything is sent to it.
+
+type fxLaunchSeen struct {
+	calls             int
+	tab, pane, name   string
+	promptsAtThatTime int
+}
+
+func TestFXOnLaunchRunsRightAfterLaunchAndBeforeTheFirstPromptOnHC(t *testing.T) {
+	const runID = "20261221T102000Z-nightly"
+	rig := newHCRig(t, runID)
+	rig.writeResult("ok")
+	var seen fxLaunchSeen
+	var launchesThen int
+	rig.runner.OnLaunch = func(_ context.Context, run *Run) {
+		seen.calls++
+		seen.tab, seen.pane, seen.name = run.TabID, run.PaneID, run.AgentName
+		seen.promptsAtThatTime = len(rig.fake.CLI("send"))
+		launchesThen = len(rig.fake.CLI("run "))
+	}
+	run, err := rig.runner.Execute(context.Background(), hcJob(), runID)
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if seen.calls != 1 {
+		t.Fatalf("OnLaunch ran %d times, want once", seen.calls)
+	}
+	if seen.tab != "hc:t5" || seen.pane != "hc:t5" || seen.name != agentName("nightly", runID) || seen.name != run.AgentName {
+		t.Errorf("OnLaunch saw tab %q pane %q name %q, want hc:t5 and %q", seen.tab, seen.pane, seen.name, agentName("nightly", runID))
+	}
+	if seen.promptsAtThatTime != 0 || launchesThen != 1 {
+		t.Errorf("at the hook: %d prompts sent, %d launches; want it after the launch and before the first prompt", seen.promptsAtThatTime, launchesThen)
+	}
+}
+
+// A launch that did not produce an agent has nothing to record.
+func TestFXOnLaunchIsNotCalledWhenTheLaunchFails(t *testing.T) {
+	const runID = "20261221T102100Z-nightly"
+	rig := newHCRig(t, runID)
+	rig.fake.OnCLI("run", herdrtest.CLIError("name_taken", "a live terminal is already named x"))
+	calls := 0
+	rig.runner.OnLaunch = func(context.Context, *Run) { calls++ }
+	if _, err := rig.runner.Execute(context.Background(), hcJob(), runID); err == nil {
+		t.Fatal("Execute succeeded with a launch that failed")
+	}
+	if calls != 0 {
+		t.Errorf("OnLaunch ran %d times for a launch that failed", calls)
+	}
+}
+
+// A persistent job that reuses its live agent has one too, from the start.
+func TestFXOnLaunchSeesTheReusedPersistentAgent(t *testing.T) {
+	const runID = "20261221T102200Z-nightly"
+	rig := newHCRig(t, runID)
+	rig.writeResult("ok")
+	name := persistentAgentName("nightly")
+	live := runnerTerm("t5", "live", 3, "idle", map[string]string{"bermuda.run": "earlier", "bermuda.agent": name})
+	rig.fake.OnRPC("terminal.list", herdrtest.Result(runnerList(live))).Contains("bermuda.agent")
+	rig.fake.OnRPC("terminal.get", herdrtest.Replies(
+		herdrtest.Result(runnerTerm("t5", "live", 3, "idle", nil)),
+		herdrtest.Result(runnerTerm("t5", "live", 4, "idle", nil)))...)
+	var seen fxLaunchSeen
+	rig.runner.OnLaunch = func(_ context.Context, run *Run) {
+		seen.calls++
+		seen.tab, seen.name = run.TabID, run.AgentName
+		seen.promptsAtThatTime = len(rig.fake.CLI("send"))
+	}
+	job := hcJob()
+	job.Persistent, job.KeepContext = true, true
+	if _, err := rig.runner.Execute(context.Background(), job, runID); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if seen.calls != 1 || seen.tab != "hc:t5" || seen.name != name || seen.promptsAtThatTime != 0 {
+		t.Errorf("OnLaunch saw %+v, want one call with hc:t5 as %q before any prompt", seen, name)
+	}
+}
+
+// fxTUIFresh is a TUI-style backend that launches a new agent: ids are the
+// TUI's (w1:p2, w1:t2), and Launch is the one call that makes the tab.
+type fxTUIFresh struct {
+	fxTUI
+	events []string
+}
+
+func (f *fxTUIFresh) Launch(_ context.Context, spec herdr.LaunchSpec) (*herdr.Launched, error) {
+	f.events = append(f.events, "launch")
+	return &herdr.Launched{PaneID: "w1:p2", TabID: "w1:t2"}, nil
+}
+func (f *fxTUIFresh) WorkspaceGet(_ context.Context, id string) (*herdrcli.Workspace, error) {
+	return &herdrcli.Workspace{WorkspaceID: id}, nil
+}
+func (f *fxTUIFresh) AgentPrompt(ctx context.Context, target, text string, d time.Duration) (herdrcli.AgentStatus, error) {
+	f.events = append(f.events, "prompt")
+	return f.fxTUI.AgentPrompt(ctx, target, text, d)
+}
+
+// Both backends: the same hook, the same moment.
+func TestFXOnLaunchRunsRightAfterLaunchAndBeforeTheFirstPromptOnTheTUI(t *testing.T) {
+	const runID = "20261221T102300Z-nightly"
+	stateDir := t.TempDir()
+	tui := &fxTUIFresh{}
+	r := &Runner{Herdr: tui, StateDir: stateDir, ResultPoll: 5 * time.Millisecond, StartTimeout: time.Second}
+	runDir := filepath.Join(stateDir, "runs", runID)
+	if err := os.MkdirAll(runDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeResult(runDir, Result{Status: "ok"}); err != nil {
+		t.Fatal(err)
+	}
+	var seen fxLaunchSeen
+	var eventsThen []string
+	r.OnLaunch = func(_ context.Context, run *Run) {
+		seen.calls++
+		seen.tab, seen.pane, seen.name = run.TabID, run.PaneID, run.AgentName
+		eventsThen = append([]string{}, tui.events...)
+	}
+	job := hcJob()
+	job.WorkspaceID = "w1"
+	if _, err := r.Execute(context.Background(), job, runID); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if seen.calls != 1 || seen.tab != "w1:t2" || seen.pane != "w1:p2" || seen.name != agentName("nightly", runID) {
+		t.Errorf("OnLaunch saw %+v, want one call with the TUI's w1:t2 / w1:p2", seen)
+	}
+	if len(eventsThen) != 1 || eventsThen[0] != "launch" {
+		t.Errorf("events at the hook = %v, want only the launch: the prompt comes after", eventsThen)
+	}
+}
+
+// With no hook set, nothing changes.
+func TestFXNoOnLaunchHookIsNoChange(t *testing.T) {
+	const runID = "20261221T102400Z-nightly"
+	rig := newHCRig(t, runID)
+	rig.writeResult("ok")
+	run, err := rig.runner.Execute(context.Background(), hcJob(), runID)
+	if err != nil || run.Outcome != OutcomeDone {
+		t.Fatalf("Execute: %v, outcome %q", err, run.Outcome)
+	}
+}

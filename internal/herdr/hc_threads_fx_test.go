@@ -14,6 +14,34 @@ import (
 // scaled cap with wide margins: the first run of the stub in a test process costs
 // about 200 ms.
 
+// R3: with the virtual record unreadable the live set is still complete for the
+// real spaces: they may be closed, and the virtual half is simply absent.
+func TestFXLiveSpacesRealSpacesCanBeClosedWhenOnlyTheVirtualRecordFails(t *testing.T) {
+	h := spacesFake(t, herdrtest.Result(appDocJSON), herdrtest.RPCError("unavailable", "core is restarting"))
+	got, err := h.ThrLiveSpaces(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.CanClose || !got.FxCanCloseReal || len(got.Real) != 2 || len(got.Virtual) != 0 {
+		t.Errorf("got %+v, want only the real spaces closable", got)
+	}
+}
+
+func TestFXLiveSpacesBothHalvesReadCanCloseEverythingAndNoLayoutCanCloseNothing(t *testing.T) {
+	h := spacesFake(t, herdrtest.Result(appDocJSON), herdrtest.Result(spacesDocJSON))
+	if got, err := h.ThrLiveSpaces(context.Background()); err != nil || !got.CanClose || !got.FxCanCloseReal {
+		t.Errorf("both documents read: %+v, %v", got, err)
+	}
+	h = spacesFake(t, herdrtest.Result(`{"value":{"spaces":[]},"version":4}`), herdrtest.RPCError("unavailable", "x"))
+	if got, err := h.ThrLiveSpaces(context.Background()); err != nil || got.CanClose || got.FxCanCloseReal {
+		t.Errorf("no real space and no virtual record: %+v, %v, want nothing closable", got, err)
+	}
+	h = spacesFake(t, herdrtest.Result(`{"value":null,"version":0}`), herdrtest.Result(spacesDocJSON))
+	if got, err := h.ThrLiveSpaces(context.Background()); err != nil || got.CanClose || got.FxCanCloseReal {
+		t.Errorf("no layout: %+v, %v, want nothing closable", got, err)
+	}
+}
+
 func fxCountSends(f *herdrtest.Fake) int { return len(f.CLI("send")) }
 
 // Refusals fill the early part of the cap, then an attempt hangs. It is cut at

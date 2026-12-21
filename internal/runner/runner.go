@@ -401,6 +401,15 @@ type Runner struct {
 	// own. A job with a timeout is bounded by its timeout instead. Zero means
 	// the default.
 	ResultGrace time.Duration
+	// OnLaunch, when set, is called once the run has an agent: right after the
+	// backend's Launch returned (or, for a persistent job, once the live agent
+	// it will reuse was found), before the first prompt is sent. run.TabID,
+	// run.PaneID and run.AgentName are set. The caller persists them there, so a
+	// supervisor that dies while the agent is still working leaves a row that
+	// says where the agent is (R10); without it those fields are only written
+	// when the run finishes, which is the one moment a killed supervisor never
+	// reaches. It must not fail the run: it returns nothing.
+	OnLaunch func(ctx context.Context, run *Run)
 }
 
 const (
@@ -479,6 +488,7 @@ func (r *Runner) ExecuteIn(ctx context.Context, job Job, runID, runDir string) (
 				return run, nil
 			default:
 				run.TabID, run.PaneID = ag.TabID, ag.PaneID
+				r.fxLaunched(ctx, run)
 				// A job that keeps context is deliberately not cleared: its
 				// whole point is that this run can see what the last one did.
 				if !job.KeepContext {
@@ -535,8 +545,16 @@ func (r *Runner) ExecuteIn(ctx context.Context, job Job, runID, runDir string) (
 		}
 		return run, run.fail(err)
 	}
+	r.fxLaunched(ctx, run)
 
 	return r.promptAndClassify(ctx, run, job, runDir)
+}
+
+// fxLaunched hands the run to OnLaunch (R10), if there is one.
+func (r *Runner) fxLaunched(ctx context.Context, run *Run) {
+	if r.OnLaunch != nil && run.TabID != "" {
+		r.OnLaunch(ctx, run)
+	}
 }
 
 // fxHCFinished reports whether a persistent agent's terminal under the hc
