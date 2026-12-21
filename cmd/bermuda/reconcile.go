@@ -28,6 +28,15 @@ import (
 //   - no result, agent gone -> park it as orphaned for a human
 //   - no result, agent live -> genuinely still running; leave it alone
 //
+// Under the hc backend (S4.5, R1, R5) the same three outcomes hold, with two
+// additions. A run whose ids belong to the other backend is left exactly as it
+// is — not resolved, not parked, and not adopted from its result.json either,
+// because a backend that cannot see a run cannot know the file is the whole
+// story. And a run whose terminal has finished without a result is ended as
+// done, found through run.TabID (hc:tN) and, failing that, the bermuda.agent
+// label: a finished terminal is not a missing one, and calling it orphaned would
+// park work that ended on its own.
+//
 // The same argument applies one state later, to runs already filed as parked
 // for want of a result: see reconcileParked.
 func reconcileRuns(ctx context.Context, s *store.Store, h herdr.Backend) (int, error) {
@@ -38,6 +47,9 @@ func reconcileRuns(ctx context.Context, s *store.Store, h herdr.Backend) (int, e
 
 	fixed := 0
 	for _, r := range runs {
+		if runForeign(h, r) {
+			continue
+		}
 		resolved, ok := resolveRun(ctx, r, h)
 		if !ok {
 			continue
@@ -48,8 +60,34 @@ func reconcileRuns(ctx context.Context, s *store.Store, h herdr.Backend) (int, e
 		fixed++
 	}
 
-	n, err := reconcileParked(ctx, s)
+	n, err := reconcileParkedFor(ctx, s, h)
 	return fixed + n, err
+}
+
+// runForeign reports whether a run belongs to the other backend: its tab or its
+// space carries an id this backend did not hand out (S1.5, R1). A run with no
+// ids at all is nobody's in particular and is handled as it always was.
+// Without a backend there is nobody to be foreign to.
+func runForeign(h herdr.Backend, r store.Run) bool {
+	if h == nil {
+		return false
+	}
+	name := h.Name()
+	return !herdr.Owns(name, r.TabID) || !herdr.Owns(name, r.Space)
+}
+
+// runTerminalFinder is what an hc backend offers reconcile beyond the Backend
+// interface: the terminal itself, so a finished one can be told from a missing
+// one. AgentGet cannot: both a finished terminal and an agent whose turn is done
+// read as StatusDone.
+type runTerminalFinder interface {
+	SpcRunTerminal(ctx context.Context, tabID, runID, agentName string) (herdr.Terminal, bool, error)
+}
+
+// reconcileParked is reconcileParkedFor the backend this process talks to. The
+// daemon's periodic pass calls it without one.
+func reconcileParked(ctx context.Context, s *store.Store) (int, error) {
+	return reconcileParkedFor(ctx, s, hrdBackend())
 }
 
 // reconcileParked re-reads the runs that were parked for want of a result.
@@ -65,13 +103,16 @@ func reconcileRuns(ctx context.Context, s *store.Store, h herdr.Backend) (int, e
 // Only parks that mean "no result was seen" are revisited. A park that means a
 // human is needed — blocked — is left alone: the file appearing later does not
 // undo the question the agent asked.
-func reconcileParked(ctx context.Context, s *store.Store) (int, error) {
+func reconcileParkedFor(ctx context.Context, s *store.Store, h herdr.Backend) (int, error) {
 	runs, err := s.Runs(ctx, "parked", 200)
 	if err != nil {
 		return 0, err
 	}
 	fixed := 0
 	for _, r := range runs {
+		if runForeign(h, r) {
+			continue
+		}
 		switch r.ParkReason {
 		case "no_result", string(runner.ParkAgentLost), "timeout", "orphaned":
 		default:
@@ -195,6 +236,12 @@ func resolveRun(ctx context.Context, r store.Run, h herdr.Backend) (store.Run, b
 
 	// No result. If the agent is gone the run cannot finish, and cannot be
 	// judged either — park it rather than guessing or silently rerunning.
+	if h == nil {
+		return r, false
+	}
+	if f, ok := h.(runTerminalFinder); ok && h.Name() == herdr.NameHC {
+		return resolveHCRun(ctx, r, f)
+	}
 	if r.AgentName == "" {
 		return r, false
 	}
@@ -204,6 +251,39 @@ func resolveRun(ctx context.Context, r store.Run, h herdr.Backend) (store.Run, b
 		return r, true
 	}
 	return r, false
+}
+
+// resolveHCRun is resolveRun's last step for a run of the hc backend, once no
+// result file settled it (S4.5, R5).
+//
+//   - terminal gone        -> parked as orphaned, as on the TUI
+//   - terminal finished    -> done: the agent ended on its own, which is not
+//     the same as being lost
+//   - terminal live        -> still running; left alone
+//   - hc cannot be asked   -> left alone: not knowing is not "gone", and parking
+//     every run because the core was restarting would be worse than the stuck
+//     row it replaces
+func resolveHCRun(ctx context.Context, r store.Run, f runTerminalFinder) (store.Run, bool) {
+	if r.AgentName == "" && r.TabID == "" {
+		return r, false
+	}
+	t, found, err := f.SpcRunTerminal(ctx, r.TabID, r.ID, r.AgentName)
+	if err != nil {
+		return r, false
+	}
+	now := time.Now()
+	switch {
+	case !found:
+		r.Outcome, r.ParkReason, r.EndedAt = "parked", "orphaned", &now
+	case !t.Live():
+		r.Outcome, r.ParkReason, r.EndedAt = "done", "", &now
+		if r.Note == "" {
+			r.Note = "agent terminal finished without writing a result file"
+		}
+	default:
+		return r, false
+	}
+	return r, true
 }
 
 // runDirFor is where a run's artifacts live, derived the same way the runner
