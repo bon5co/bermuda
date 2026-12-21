@@ -215,3 +215,4 @@ Answers to questions raised by the acceptance review and the slices. Each is bin
 - **R7 (S2.7).** The 20 s per-target cap is a deadline: an attempt still in flight at 20 s is cancelled, and no new attempt starts. (owner fx1)
 - **R8 (S3.5, S3.7).** Timeout 0 on hc means no cap, the same as the TUI backend: AgentPrompt/AgentWait wait on ctx only. No default budget is invented. (no change)
 - **R9 (test kit).** `herdrtest.Fake` orders call dirs numerically, so Calls()/CLI()/RPC() are in true order past 9 processes. (owner fx1)
+- **R10 (S3.2, S4.5).** The running row is updated with TabID and AgentName right after Launch returns (both backends), not only at the end, so a run whose supervisor was killed can be reconciled through its terminal. (owner fx1, cmd/bermuda/job.go + internal/runner)
