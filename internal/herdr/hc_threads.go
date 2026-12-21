@@ -168,6 +168,13 @@ func (h *HC) thrTarget(ctx context.Context, target string) (string, error) {
 // one target. A target that still fails comes back as a *ThrNotDelivered, whose
 // message is the one hc gave.
 func (h *HC) AgentNotify(ctx context.Context, target, text string) error {
+	// R7: the 20 s per target is one deadline for the whole delivery, so the
+	// lookup of a name target counts against it (an hc:tN id costs no lookup)
+	// and an attempt still in flight when it passes is cancelled, not waited
+	// for. Send's own cap already clamps each attempt to what is left of its
+	// clock; this is the same bound over the part that runs before Send does.
+	ctx, cancel := context.WithTimeout(ctx, h.sendTotal())
+	defer cancel()
 	addr, err := h.thrTarget(ctx, target)
 	if err != nil {
 		return thrNotDelivered(err)

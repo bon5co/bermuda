@@ -274,7 +274,9 @@ func (f *Fake) Processes() []Call {
 	for _, e := range entries {
 		names = append(names, e.Name())
 	}
-	sort.Strings(names)
+	// The stub numbers its call directories in arrival order, so the order is
+	// numeric: sorted as strings, the tenth call would come before the second.
+	sort.Slice(names, func(i, j int) bool { return fxCallLess(names[i], names[j]) })
 	var out []Call
 	for _, n := range names {
 		dir := filepath.Join(f.dir, "calls", n)
@@ -287,6 +289,23 @@ func (f *Fake) Processes() []Call {
 		out = append(out, Call{Args: args, Stdin: string(stdin)})
 	}
 	return out
+}
+
+// fxCallLess orders call directories numerically. A name that is not a number
+// (the stub only ever writes numbers) sorts after the numbers, by text, so the
+// order is still total.
+func fxCallLess(a, b string) bool {
+	na, errA := strconv.Atoi(a)
+	nb, errB := strconv.Atoi(b)
+	switch {
+	case errA == nil && errB == nil:
+		return na < nb
+	case errA == nil:
+		return true
+	case errB == nil:
+		return false
+	}
+	return a < b
 }
 
 // Calls returns every call so far, oldest first: each CLI process as one call,

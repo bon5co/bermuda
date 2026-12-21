@@ -13,6 +13,7 @@ package runner
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"os"
@@ -460,7 +461,15 @@ func (r *Runner) ExecuteIn(ctx context.Context, job Job, runID, runDir string) (
 		// Reuse the live agent when it is still there and free. A blocked
 		// agent is deliberately not reused: it is waiting on a human, and
 		// prompting it would answer its question with the next job prompt.
-		if ag, err := r.Herdr.AgentGet(ctx, run.AgentName); err == nil {
+		ag, err := r.Herdr.AgentGet(ctx, run.AgentName)
+		if err == nil && fxHCFinished(ag) {
+			// R6 (S3.2, S3.6): the agent's terminal under hc has finished, so there
+			// is nothing to reuse and nothing to /clear. Remove what is left of it
+			// and fall through to a fresh launch under the same name.
+			if err := r.fxDropFinished(ctx, ag); err != nil {
+				return run, run.fail(err)
+			}
+		} else if err == nil {
 			switch ag.AgentStatus {
 			case herdrcli.StatusBlocked:
 				run.Outcome, run.ParkReason = OutcomeParked, ParkBlocked
@@ -528,6 +537,35 @@ func (r *Runner) ExecuteIn(ctx context.Context, job Job, runID, runDir string) (
 	}
 
 	return r.promptAndClassify(ctx, run, job, runDir)
+}
+
+// fxHCFinished reports whether a persistent agent's terminal under the hc
+// backend has finished (R6). AgentGet maps a finished terminal to StatusDone,
+// and so it does a live terminal whose agent reports state "done"; only the
+// first is gone. InteractiveReady is what tells them apart: the hc backend sets
+// it for a live terminal that reports a status, so a done agent that is not
+// interactive-ready is a terminal that is no longer live. A live one that is done
+// is reused like any idle one, with its conversation (KeepContext) intact. The
+// TUI backend never produces an hc: id, so its behaviour is not touched.
+func fxHCFinished(ag *herdrcli.Agent) bool {
+	return ag != nil && ag.AgentStatus == herdrcli.StatusDone &&
+		herdr.IsHCID(ag.PaneID) && !ag.InteractiveReady
+}
+
+// fxDropFinished removes a finished persistent terminal so that a fresh one can
+// be launched under its name (R6). The backend only removes a terminal bermuda
+// started (S3.10); one it did not start is left alone, and the launch goes ahead
+// anyway, because hc names are unique among live terminals only and a finished
+// one holds nothing.
+func (r *Runner) fxDropFinished(ctx context.Context, ag *herdrcli.Agent) error {
+	id := ag.TabID
+	if id == "" {
+		id = ag.PaneID
+	}
+	if err := r.Herdr.TabClose(ctx, id); err != nil && !errors.Is(err, herdr.ErrNotOwned) {
+		return fmt.Errorf("remove finished agent %s: %w", id, err)
+	}
+	return nil
 }
 
 // tagPane makes a run legible in Herdr's own agents list.
