@@ -6,7 +6,10 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strings"
 	"time"
+
+	"github.com/bon5co/bermuda/v3/internal/herdr"
 )
 
 // Telling herdr who this agent is.
@@ -31,16 +34,43 @@ const registerTimeout = 3 * time.Second
 // and a shell a person opened are all covered.
 func paneID() string { return os.Getenv("HERDR_PANE_ID") }
 
-// registerName tells herdr what to call the agent in this pane.
-func registerName(ctx context.Context, name string) error {
+// thrInsideHerdr reports whether this process could be in a herdr pane or
+// terminal at all, by the two variables that say so. It is checked before any
+// backend is chosen: choosing one can probe, and cron or a bare shell, which is
+// not in herdr, must not pay for that on every post.
+func thrInsideHerdr() bool {
+	return strings.TrimSpace(os.Getenv("HERDR_PANE_ID")) != "" || strings.TrimSpace(os.Getenv("HC_TERMINAL_ID")) != ""
+}
+
+// thrSelf is this process's own pane under the backend that is selected: the
+// herdr pane for the TUI, hc:$HC_TERMINAL_ID for herdr-core (S2.1). The error
+// says what is missing when there is none.
+func thrSelf(c herdr.Backend) (string, error) {
+	if c.Name() == herdr.NameHC {
+		self := herdr.SelfID(herdr.NameHC)
+		if self == "" {
+			return "", errors.New("not inside a herdr terminal (HC_TERMINAL_ID unset)")
+		}
+		return self, nil
+	}
 	pane := paneID()
 	if pane == "" {
-		return errors.New("no HERDR_PANE_ID: this is not running inside a herdr pane, " +
+		return "", errors.New("no HERDR_PANE_ID: this is not running inside a herdr pane, " +
 			"so there is no agent for a mention to reach")
+	}
+	return pane, nil
+}
+
+// registerName tells herdr what to call the agent in this pane.
+func registerName(ctx context.Context, name string) error {
+	c := hrdBackend()
+	pane, err := thrSelf(c)
+	if err != nil {
+		return err
 	}
 	ctx, cancel := context.WithTimeout(ctx, registerTimeout)
 	defer cancel()
-	return hrdBackend().AgentRename(ctx, pane, name)
+	return c.AgentRename(ctx, pane, name)
 }
 
 // announce registers the identity best-effort and says nothing when it works.
@@ -53,7 +83,7 @@ func registerName(ctx context.Context, name string) error {
 // remember a setup step, which is the failure mode this whole harness exists to
 // remove.
 func announceName(name string) {
-	if name == "" || paneID() == "" {
+	if name == "" || !thrInsideHerdr() {
 		return
 	}
 	_ = registerName(context.Background(), name)
@@ -68,10 +98,10 @@ func threadRegister(argv []string) error {
 	if err := fs.Parse(argv); err != nil {
 		return err
 	}
-	pane := paneID()
-	if pane == "" {
-		return errors.New("no HERDR_PANE_ID: this is not running inside a herdr pane, " +
-			"so there is no agent for a mention to reach")
+	c := hrdBackend()
+	pane, err := thrSelf(c)
+	if err != nil {
+		return err
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), registerTimeout)
@@ -80,7 +110,7 @@ func threadRegister(argv []string) error {
 	if *clear {
 		// Worth doing on the way out: a name left behind resolves to a pane whose
 		// session has ended, and the mention is reported as delivered.
-		if err := hrdBackend().AgentClearName(ctx, pane); err != nil {
+		if err := c.AgentClearName(ctx, pane); err != nil {
 			return err
 		}
 		fmt.Printf("%s is no longer named; it answers to its directory again\n", pane)
@@ -91,7 +121,7 @@ func threadRegister(argv []string) error {
 	if err != nil {
 		return err
 	}
-	if err := hrdBackend().AgentRename(ctx, pane, id.Name); err != nil {
+	if err := c.AgentRename(ctx, pane, id.Name); err != nil {
 		return err
 	}
 	fmt.Printf("%s is registered as %s — @%s now reaches it\n", pane, id.Name, id.Name)

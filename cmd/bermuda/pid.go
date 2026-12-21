@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/bon5co/bermuda/v3/internal/herdr"
 	"github.com/bon5co/bermuda/v3/internal/store"
 )
 
@@ -36,7 +37,11 @@ import (
 // measured stable across every invocation within one session, which is the
 // property the whole mechanism needs. HERDR_PANE_ID is stable per pane and is
 // the discriminator for an agent running under herdr without Claude Code.
-var pidSources = []string{"BERMUDA_PID", "CLAUDE_PID", "HERDR_PANE_ID"}
+// HC_TERMINAL_ID is the same thing under herdr-core, written hc:t7 like every
+// other id of that backend (S2.11). It is last, and the order is the environment's,
+// not the selected backend's: a holder id has to come out the same in every shell
+// of one session, and which backend a command selects can differ between them.
+var pidSources = []string{"BERMUDA_PID", "CLAUDE_PID", "HERDR_PANE_ID", "HC_TERMINAL_ID"}
 
 // resolvePID works out what to write as this agent's pid, and says where the
 // answer came from.
@@ -48,6 +53,9 @@ var pidSources = []string{"BERMUDA_PID", "CLAUDE_PID", "HERDR_PANE_ID"}
 func resolvePID() (pid, source string) {
 	for _, env := range pidSources {
 		if v := strings.TrimSpace(os.Getenv(env)); v != "" {
+			if env == "HC_TERMINAL_ID" {
+				v = herdr.HCID(v)
+			}
 			return v, "$" + env
 		}
 	}

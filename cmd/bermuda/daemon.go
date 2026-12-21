@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/bon5co/bermuda/v3/internal/herdr"
 	"github.com/bon5co/bermuda/v3/internal/index"
 	"github.com/bon5co/bermuda/v3/internal/lockfile"
 	"github.com/bon5co/bermuda/v3/internal/runner"
@@ -365,6 +366,10 @@ func (d *daemon) sweep(ctx context.Context) {
 // on bad information.
 func (d *daemon) syncWorkspaceThreads(ctx context.Context) {
 	c := hrdBackend()
+	if src, ok := c.(thrSpaceSource); ok && c.Name() == herdr.NameHC {
+		d.thrSyncHCThreads(ctx, src)
+		return
+	}
 	spaces, err := c.WorkspaceList(ctx)
 	if err != nil || len(spaces) == 0 {
 		return
@@ -378,6 +383,37 @@ func (d *daemon) syncWorkspaceThreads(ctx context.Context) {
 		_, _ = d.store.EnsureWorkspaceThread(ctx, w.WorkspaceID, w.Label)
 	}
 	closed, err := d.store.CloseVanishedWorkspaces(ctx, live, time.Now())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "bermuda: retire closed workspaces:", err)
+		return
+	}
+	for _, id := range closed {
+		fmt.Printf("bermuda: workspace gone, thread %s closed — `bermuda thread log "+
+			"--thread %s` still reads it\n", id, id)
+	}
+}
+
+// thrSyncHCThreads is syncWorkspaceThreads under herdr-core (S2.10).
+//
+// The live set is every space in herdr-app's layout document plus every virtual
+// space in bermuda's own record, and a thread is opened for each. Threads are
+// closed only for hc: workspaces that are not in it, and only when the layout
+// document was read and held at least one space: an empty layout is core with no
+// window state, not every space having closed. The close is scoped to hc: ids in
+// the store, so it cannot touch a thread of the TUI backend or one made by hand,
+// and the TUI sync above cannot touch these.
+func (d *daemon) thrSyncHCThreads(ctx context.Context, src thrSpaceSource) {
+	live, err := src.ThrLiveSpaces(ctx)
+	if err != nil {
+		return
+	}
+	for _, w := range live.All() {
+		_, _ = d.store.EnsureWorkspaceThread(ctx, w.WorkspaceID, w.Label)
+	}
+	if !live.CanClose {
+		return
+	}
+	closed, err := d.store.CloseVanishedHCWorkspaces(ctx, live.IDs(), time.Now())
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "bermuda: retire closed workspaces:", err)
 		return
