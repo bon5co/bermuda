@@ -49,7 +49,8 @@ keeps working as a TUI program in any terminal.
   both backends return them. A gone agent/terminal returns the error class reconcile treats as
   gone today.
 - S1.2 `herdr.Select()` picks the backend in this order and reports why:
-  1. `BERMUDA_HERDR=tui|hc` (any other value: error naming the allowed values);
+  1. `BERMUDA_HERDR=tui|hc` exactly (empty string = unset, fall through; any other value, including
+     case variants like "HC", is an error naming the allowed values);
   2. `HERDR_BIN_PATH` set -> tui (every existing test pins it, so tests never reach a real core);
   3. `HC_TERMINAL_ID` set -> hc;
   4. `HERDR_PANE_ID` or `HERDR_SOCKET_PATH` set -> tui;
