@@ -21,14 +21,7 @@ func TestSliceOwnedMethodsAreStubs(t *testing.T) {
 	ctx := context.Background()
 	h := &HC{Bin: "/nonexistent/hc"}
 	calls := map[string]func() error{
-		// s1 (hc_threads.go)
-		"AgentList":      func() error { _, err := h.AgentList(ctx); return err },
-		"AgentNotify":    func() error { return h.AgentNotify(ctx, "hc:t1", "x") },
-		"AgentRename":    func() error { return h.AgentRename(ctx, "hc:t1", "ada") },
-		"AgentClearName": func() error { return h.AgentClearName(ctx, "hc:t1") },
-		"PaneList":       func() error { _, err := h.PaneList(ctx, ""); return err },
-		"WorkspaceGet":   func() error { _, err := h.WorkspaceGet(ctx, "hc:spa1"); return err },
-		"WorkspaceList":  func() error { _, err := h.WorkspaceList(ctx); return err },
+		// s1 (hc_threads.go) landed: its rows are gone.
 		// s2 (hc_run.go)
 		"Launch":             func() error { _, err := h.Launch(ctx, LaunchSpec{}); return err },
 		"AgentGet":           func() error { _, err := h.AgentGet(ctx, "x"); return err },

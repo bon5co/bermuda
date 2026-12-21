@@ -1,45 +1,399 @@
 package herdr
 
-// Owner: s1 (threads on hc, S2.*). Everything here is a stub until that slice
-// lands; do not put shared helpers in this file.
+// Owner: s1 (threads on hc, S2.*). Everything thread delivery needs from herdr-core
+// lives in this file; shared helpers (RPC, docs, labels, Send, the space finder)
+// are F0's and are used as they are. Helper names here start with thr.
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
 
 	"github.com/bon5co/bermuda/v3/internal/herdrcli"
 )
 
+// ThrAgent is a live agent as thread delivery sees it (S2.5).
+//
+// It carries what herdrcli.Agent cannot: whether the name was registered
+// (label bermuda.name) or is only the terminal's own hc name. Delivery needs the
+// difference, because S2.6 lets only a registered name outrank the looser
+// matches.
+type ThrAgent struct {
+	// ID is the terminal as bermuda hands it out: hc:t7.
+	ID string
+	// Registered is the label bermuda.name, "" when nothing registered one.
+	Registered string
+	// TermName is the terminal's hc name, "" when it has none.
+	TermName string
+	CWD      string
+	// Space is the workspace id (hc:<space id>, hc:vs-<slug>), "" when the
+	// terminal is in no space.
+	Space string
+	// App and State are what the agent reports: claude-code, working. Both are
+	// "" for a terminal that only carries a registered name.
+	App, State string
+}
+
+// Name is S2.5's name field: the registered name, else the terminal's hc name,
+// else "".
+func (a ThrAgent) Name() string {
+	if a.Registered != "" {
+		return a.Registered
+	}
+	return a.TermName
+}
+
+// thrIsAgent is S2.5: a live terminal that reports an agent status or carries a
+// registered name, and is not the board's own terminal.
+func thrIsAgent(t Terminal) bool {
+	if !t.Live() || t.Labels[LabelBoard] == "1" {
+		return false
+	}
+	return t.Status != nil || t.Labels[LabelName] != ""
+}
+
+// thrAgentState maps hc's status.state onto the agent states bermuda knows; a
+// terminal reporting none is unknown.
+func thrAgentState(state string) herdrcli.AgentStatus {
+	switch st := herdrcli.AgentStatus(state); st {
+	case herdrcli.StatusIdle, herdrcli.StatusWorking, herdrcli.StatusBlocked, herdrcli.StatusDone:
+		return st
+	}
+	return herdrcli.StatusUnknown
+}
+
+// ThrLive lists the live agents (S2.5), each with its space (S2.2). The layout
+// document is read at most once however many agents there are, and a listed
+// terminal's parent costs no lookup when the parent is listed too.
+//
+// Any failure of hc fails the whole list: an agent missing from it is one nobody
+// can reach, and the caller has to say so rather than report "nobody live".
+func (h *HC) ThrLive(ctx context.Context) ([]ThrAgent, error) {
+	terms, err := h.ListTerminals(ctx, ListOpts{})
+	if err != nil {
+		return nil, err
+	}
+	finder := h.NewSpaceFinder(terms)
+	var out []ThrAgent
+	for _, t := range terms {
+		if !thrIsAgent(t) {
+			continue
+		}
+		a := ThrAgent{ID: t.ID(), Registered: t.Labels[LabelName], TermName: t.Name, CWD: t.CWD}
+		if t.Status != nil {
+			a.App, a.State = t.Status.App, t.Status.State
+		}
+		ref, found, err := finder.Find(ctx, t.Address)
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			a.Space = ref.ID
+		}
+		out = append(out, a)
+	}
+	return out, nil
+}
+
 // AgentList lists live agents (S2.5).
 func (h *HC) AgentList(ctx context.Context) ([]herdrcli.Agent, error) {
-	return nil, notImplemented("AgentList")
+	live, err := h.ThrLive(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]herdrcli.Agent, 0, len(live))
+	for _, a := range live {
+		out = append(out, herdrcli.Agent{
+			Name:        a.Name(),
+			Agent:       a.App,
+			AgentStatus: thrAgentState(a.State),
+			PaneID:      a.ID,
+			TabID:       a.ID,
+			WorkspaceID: a.Space,
+			CWD:         a.CWD,
+		})
+	}
+	return out, nil
 }
 
-// AgentNotify types a thread message into an agent (S2.7).
+// ThrNotDelivered is a message that could not be typed into a terminal (S2.7). It
+// reads "not delivered: <message>", where message is hc's own, and still unwraps
+// to the call error, so a caller can tell what kind of refusal it was.
+type ThrNotDelivered struct {
+	// Message is hc's error message, or the error's text when hc gave none.
+	Message string
+	Err     error
+}
+
+func (e *ThrNotDelivered) Error() string { return "not delivered: " + e.Message }
+func (e *ThrNotDelivered) Unwrap() error { return e.Err }
+
+func thrNotDelivered(err error) error {
+	msg := err.Error()
+	var ce *CallError
+	if errors.As(err, &ce) && ce.Message != "" {
+		msg = ce.Message
+	}
+	return &ThrNotDelivered{Message: msg, Err: err}
+}
+
+// thrTarget turns what a caller holds into what hc is addressed with. An hc:tN
+// id is the address itself. Anything else is a bermuda agent name (S3.2): a live
+// terminal labelled bermuda.agent=<name> first, and failing that whatever hc
+// itself makes of it, which is an address or a terminal name.
+func (h *HC) thrTarget(ctx context.Context, target string) (string, error) {
+	target = strings.TrimSpace(target)
+	if IsHCID(target) {
+		return TrimHCID(target), nil
+	}
+	terms, err := h.ListTerminals(ctx, ListOpts{Labels: map[string]string{LabelAgent: target}})
+	if err != nil {
+		return "", err
+	}
+	for _, t := range terms {
+		if t.Live() {
+			return t.Address, nil
+		}
+	}
+	return target, nil
+}
+
+// AgentNotify types a thread message into an agent and presses Enter (S2.7).
+//
+// A terminal that has only just started refuses with kind "unavailable", and
+// Send retries that every second for up to 15 s, never spending more than 20 s on
+// one target. A target that still fails comes back as a *ThrNotDelivered, whose
+// message is the one hc gave.
 func (h *HC) AgentNotify(ctx context.Context, target, text string) error {
-	return notImplemented("AgentNotify")
+	addr, err := h.thrTarget(ctx, target)
+	if err != nil {
+		return thrNotDelivered(err)
+	}
+	if _, err := h.Send(ctx, addr, text); err != nil {
+		return thrNotDelivered(err)
+	}
+	return nil
 }
 
-// AgentRename registers the speaker's name (S2.4).
+// AgentRename registers the speaker's name: label bermuda.name on the terminal
+// (S2.4).
 func (h *HC) AgentRename(ctx context.Context, target, name string) error {
-	return notImplemented("AgentRename")
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return errors.New("a registered name cannot be empty: use clear to remove it")
+	}
+	addr, err := h.thrTarget(ctx, target)
+	if err != nil {
+		return err
+	}
+	_, err = h.SetLabels(ctx, addr, map[string]string{LabelName: name})
+	return err
 }
 
-// AgentClearName removes the speaker's name (S2.4).
+// AgentClearName removes the speaker's name: "bermuda.name=" (S2.4).
 func (h *HC) AgentClearName(ctx context.Context, target string) error {
-	return notImplemented("AgentClearName")
+	addr, err := h.thrTarget(ctx, target)
+	if err != nil {
+		return err
+	}
+	_, err = h.RemoveLabels(ctx, addr, LabelName)
+	return err
 }
 
-// thrPaneList lists terminals as panes, for every id but a virtual space's.
+// thrPaneList lists live terminals as panes, for every id but a virtual space's.
+// workspaceID, when given, keeps the terminals in that space.
 func (h *HC) thrPaneList(ctx context.Context, workspaceID string) ([]herdrcli.Pane, error) {
-	return nil, notImplemented("PaneList")
+	terms, err := h.ListTerminals(ctx, ListOpts{})
+	if err != nil {
+		return nil, err
+	}
+	want := HCID(workspaceID)
+	finder := h.NewSpaceFinder(terms)
+	var out []herdrcli.Pane
+	for _, t := range terms {
+		if !t.Live() {
+			continue
+		}
+		space := ""
+		ref, found, err := finder.Find(ctx, t.Address)
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			space = ref.ID
+		}
+		if want != "" && space != want {
+			continue
+		}
+		state := ""
+		if t.Status != nil {
+			state = t.Status.State
+		}
+		out = append(out, herdrcli.Pane{
+			PaneID:      t.ID(),
+			TabID:       t.ID(),
+			WorkspaceID: space,
+			AgentStatus: thrAgentState(state),
+			CWD:         t.CWD,
+			Label:       t.Name,
+		})
+	}
+	return out, nil
+}
+
+// thrWorkspaceOf turns a space of the layout document into a Workspace.
+func thrWorkspaceOf(s DocSpace) herdrcli.Workspace {
+	return herdrcli.Workspace{WorkspaceID: HCID(s.ID), Label: s.DisplayName()}
 }
 
 // thrWorkspaceGet looks up a real (herdr-app) space.
 func (h *HC) thrWorkspaceGet(ctx context.Context, workspaceID string) (*herdrcli.Workspace, error) {
-	return nil, notImplemented("WorkspaceGet")
+	doc, err := h.ReadAppDoc(ctx)
+	if err != nil {
+		return nil, err
+	}
+	want := TrimHCID(workspaceID)
+	for _, s := range doc.Spaces {
+		if want != "" && s.ID == want {
+			w := thrWorkspaceOf(s)
+			return &w, nil
+		}
+	}
+	return nil, WorkspaceGoneError(workspaceID)
 }
 
-// thrWorkspaceList lists the spaces in herdr-app's layout (S2.3, S2.10).
+// thrWorkspaceList lists the spaces in herdr-app's layout (S2.3). The virtual
+// ones are the other half of WorkspaceList and not this method's.
 func (h *HC) thrWorkspaceList(ctx context.Context) ([]herdrcli.Workspace, error) {
-	return nil, notImplemented("WorkspaceList")
+	doc, err := h.ReadAppDoc(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]herdrcli.Workspace, 0, len(doc.Spaces))
+	for _, s := range doc.Spaces {
+		out = append(out, thrWorkspaceOf(s))
+	}
+	return out, nil
+}
+
+// thrVirtualSpaces reads bermuda's record of its virtual spaces (S4.1), which
+// s3 writes: {"spaces":{"hc:vs-<slug>":{"label":..,"cwd":..,"created":..}}}, keyed
+// by the full id. A document nobody has written is no virtual spaces.
+func (h *HC) thrVirtualSpaces(ctx context.Context) ([]herdrcli.Workspace, error) {
+	doc, err := h.DocGet(ctx, SpacesDocName)
+	if err != nil {
+		return nil, err
+	}
+	if len(doc.Value) == 0 || string(doc.Value) == "null" {
+		return nil, nil
+	}
+	var body struct {
+		Spaces map[string]struct {
+			Label string `json:"label"`
+		} `json:"spaces"`
+	}
+	if err := json.Unmarshal(doc.Value, &body); err != nil {
+		return nil, fmt.Errorf("decode %s document: %w", SpacesDocName, err)
+	}
+	ids := make([]string, 0, len(body.Spaces))
+	for id := range body.Spaces {
+		if IsVirtualSpaceID(id) {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	out := make([]herdrcli.Workspace, 0, len(ids))
+	for _, id := range ids {
+		out = append(out, herdrcli.Workspace{WorkspaceID: id, Label: body.Spaces[id].Label})
+	}
+	return out, nil
+}
+
+// ThrSpaces is every space that exists, as the daemon's thread sync needs it.
+type ThrSpaces struct {
+	// Real are the spaces of herdr-app's layout document; Virtual are bermuda's
+	// own, from the bermuda-spaces document. Both are in hc:... id form.
+	Real, Virtual []herdrcli.Workspace
+	// CanClose says whether the list is complete enough to close the thread of a
+	// space that is not in it (S2.10): herdr-app's document was read and held at
+	// least one space, and so was the bermuda-spaces one. A list that is not
+	// complete may still be used to open threads, never to close them.
+	CanClose bool
+}
+
+// All is the real spaces followed by the virtual ones.
+func (s ThrSpaces) All() []herdrcli.Workspace {
+	return append(append([]herdrcli.Workspace{}, s.Real...), s.Virtual...)
+}
+
+// IDs are the ids of All.
+func (s ThrSpaces) IDs() []string {
+	all := s.All()
+	ids := make([]string, 0, len(all))
+	for _, w := range all {
+		ids = append(ids, w.WorkspaceID)
+	}
+	return ids
+}
+
+// ThrLiveSpaces reads the live set for the daemon's thread sync (S2.10): every
+// space in the herdr-app document plus every virtual space in bermuda-spaces.
+//
+// A failure to read herdr-app's document is the call's error. A failure to read
+// bermuda-spaces is not: the real spaces are returned and CanClose is false,
+// because a live set without its virtual half would close the threads of spaces
+// that exist.
+func (h *HC) ThrLiveSpaces(ctx context.Context) (ThrSpaces, error) {
+	real, err := h.thrWorkspaceList(ctx)
+	if err != nil {
+		return ThrSpaces{}, err
+	}
+	out := ThrSpaces{Real: real}
+	virtual, err := h.thrVirtualSpaces(ctx)
+	if err != nil {
+		return out, nil
+	}
+	out.Virtual = virtual
+	out.CanClose = len(real) >= 1
+	return out, nil
+}
+
+// ThrCurrentSpace is the space a terminal sits in, and its display name (S2.2,
+// S2.3). found is false, with no error, when the terminal is in no space: the
+// caller falls back to the global thread.
+//
+// The name is "" when it cannot be had; it only names a thread at creation, so
+// losing it costs a readable id and nothing else.
+func (h *HC) ThrCurrentSpace(ctx context.Context, terminal string) (id, label string, err error) {
+	finder := h.NewSpaceFinder(nil)
+	ref, found, err := finder.Find(ctx, terminal)
+	if err != nil || !found {
+		return "", "", err
+	}
+	if ref.Name != "" {
+		return ref.ID, ref.Name, nil
+	}
+	// Named by a label, so the layout or the virtual-space record has to say what
+	// the space is called.
+	if IsVirtualSpaceID(ref.ID) {
+		if spaces, verr := h.thrVirtualSpaces(ctx); verr == nil {
+			for _, w := range spaces {
+				if w.WorkspaceID == ref.ID {
+					return ref.ID, w.Label, nil
+				}
+			}
+		}
+		return ref.ID, "", nil
+	}
+	if doc, derr := finder.appDoc(ctx); derr == nil {
+		for _, s := range doc.Spaces {
+			if HCID(s.ID) == ref.ID {
+				return ref.ID, s.DisplayName(), nil
+			}
+		}
+	}
+	return ref.ID, "", nil
 }
