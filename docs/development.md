@@ -113,6 +113,32 @@ Copying a store means copying the **whole directory**. SQLite runs in WAL mode
 and the daemon holds the database open, so recent rows are in `bermuda.db-wal`:
 `bermuda.db` alone can restore as empty.
 
+## Which herdr bermuda talks to
+
+Bermuda drives either the herdr TUI (`herdr`) or herdr-core (`hc`, with the
+`herdr-app` window). `bermuda herdr backend` prints the one it chose and the
+rule that chose it, `--json` for a script; it exits 1 with the reason on
+stderr when neither answers. The first rule that applies wins:
+
+1. `BERMUDA_HERDR` is exactly `tui` or `hc`. Empty counts as unset; any other
+   value (`HC`, `Tui`, ` hc`) is an error naming the two allowed values.
+2. `HERDR_BIN_PATH` is set: `tui`. Tests pin it, so none reaches a real core.
+3. `HC_TERMINAL_ID` is set (a process inside herdr-core): `hc`.
+4. `HERDR_PANE_ID` or `HERDR_SOCKET_PATH` is set: `tui`.
+5. `herdr workspace list` answers within 2 s: `tui`.
+6. `hc server status` answers within 2 s: `hc`.
+7. Otherwise bermuda says so: `no herdr found: neither the herdr TUI server nor
+   herdr-core answered`.
+
+`BERMUDA_HC_BIN` and `BERMUDA_HERDR_APP_BIN` name the `hc` and `herdr-app`
+executables when they are not on `PATH`, as `HERDR_BIN_PATH` does for `herdr`.
+
+A test that needs either one writes a stub with `internal/herdr/herdrtest`: a
+fake `hc`, `herdr-app` or `herdr` that answers from a script and records every
+argv and stdin it was run with. Clear the variables above first (the
+`isolate` helper in `internal/herdr/helpers_test.go` does), or a test run from
+inside a herdr pane reaches the real one.
+
 ## End to end, as a stranger
 
 `demo/e2e.Dockerfile` starts from a bare Ubuntu with Go, git and herdr on it and

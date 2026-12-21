@@ -11,7 +11,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/herdrcli"
 	"github.com/bon5co/bermuda/v3/internal/index"
 	"github.com/bon5co/bermuda/v3/internal/lockfile"
 	"github.com/bon5co/bermuda/v3/internal/runner"
@@ -365,10 +364,7 @@ func (d *daemon) sweep(ctx context.Context) {
 // the machine at once, and closing is not something a tick should be able to do
 // on bad information.
 func (d *daemon) syncWorkspaceThreads(ctx context.Context) {
-	c := herdrcli.New()
-	if c == nil {
-		return
-	}
+	c := hrdBackend()
 	spaces, err := c.WorkspaceList(ctx)
 	if err != nil || len(spaces) == 0 {
 		return

@@ -43,12 +43,7 @@ import (
 // one is made and the old thread is named on stderr, so the earlier half is
 // still findable.
 func openFlowSpace(ctx context.Context, s *store.Store, def flow.Flow, rec *store.Run, cwd string) *runner.FlowSpace {
-	h := herdrcli.New()
-	if h == nil {
-		fmt.Fprintln(os.Stderr, "bermuda: no herdr, so this flow's steps get no shared "+
-			"space or thread; they still run in order")
-		return nil
-	}
+	h := hrdBackend()
 
 	if id := strings.TrimSpace(rec.Space); id != "" {
 		if ws, err := h.WorkspaceGet(ctx, id); err == nil && ws != nil {
@@ -161,10 +156,7 @@ func closeFlowSpace(ctx context.Context, s *store.Store, space *runner.FlowSpace
 			fmt.Fprintln(os.Stderr, "bermuda: leaving this flow's thread open:", err)
 		}
 	}
-	h := herdrcli.New()
-	if h == nil {
-		return
-	}
+	h := hrdBackend()
 	if err := h.WorkspaceClose(ctx, space.WorkspaceID); err != nil {
 		fmt.Fprintln(os.Stderr, "bermuda: this flow's space is finished with but still open:", err)
 	}
@@ -186,13 +178,7 @@ type spaceKeeper interface {
 
 // keeper returns the herdr client, or nil when there is none. A variable so a
 // test can substitute one.
-var keeper = func() spaceKeeper {
-	h := herdrcli.New()
-	if h == nil {
-		return nil
-	}
-	return h
-}
+var keeper = func() spaceKeeper { return hrdBackend() }
 
 // parkFlowSpace leaves the room in a state an operator can act on.
 //

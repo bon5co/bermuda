@@ -5,20 +5,22 @@ import (
 	"os"
 	"time"
 
+	"github.com/bon5co/bermuda/v3/internal/herdr"
 	"github.com/bon5co/bermuda/v3/internal/herdrcli"
 )
 
 // herd is Herd backed by the real herdr CLI.
 type herd struct {
-	client *herdrcli.Client
+	client herdr.Backend
 	// timeout bounds each herdr call. Delivery happens on the path of a command
 	// that has already done its real work — the message is posted — so it must
 	// not be able to hang there because herdr is wedged.
 	timeout time.Duration
 }
 
-// FromHerdr wraps a herdr client as the herd a message is delivered into.
-func FromHerdr(c *herdrcli.Client) Herd {
+// FromHerdr wraps a herdr backend as the herd a message is delivered into. A nil
+// backend means there is no herdr, and gives a nil Herd.
+func FromHerdr(c herdr.Backend) Herd {
 	if c == nil {
 		return nil
 	}

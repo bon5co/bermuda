@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/herdrcli"
 	"github.com/bon5co/bermuda/v3/internal/store"
 )
 
@@ -43,10 +42,7 @@ var currentWorkspace = func(ctx context.Context) (id, label string) {
 	ctx, cancel := context.WithTimeout(ctx, workspaceLookupTimeout)
 	defer cancel()
 
-	c := herdrcli.New()
-	if c == nil {
-		return "", ""
-	}
+	c := hrdBackend()
 	panes, err := c.PaneList(ctx, "")
 	if err != nil {
 		return "", ""
@@ -104,10 +100,7 @@ func workspaceThread(ctx context.Context) string {
 // that falls back to workspace ids is better than one that refuses to print.
 func workspaceLabels(ctx context.Context) map[string]string {
 	out := map[string]string{}
-	c := herdrcli.New()
-	if c == nil {
-		return out
-	}
+	c := hrdBackend()
 	ctx, cancel := context.WithTimeout(ctx, workspaceLookupTimeout)
 	defer cancel()
 	spaces, err := c.WorkspaceList(ctx)

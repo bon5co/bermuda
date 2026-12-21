@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/herdrcli"
+	"github.com/bon5co/bermuda/v3/internal/herdr"
 	"github.com/bon5co/bermuda/v3/internal/runner"
 	"github.com/bon5co/bermuda/v3/internal/store"
 )
@@ -30,7 +30,7 @@ import (
 //
 // The same argument applies one state later, to runs already filed as parked
 // for want of a result: see reconcileParked.
-func reconcileRuns(ctx context.Context, s *store.Store, h *herdrcli.Client) (int, error) {
+func reconcileRuns(ctx context.Context, s *store.Store, h herdr.Backend) (int, error) {
 	runs, err := s.Runs(ctx, "running", 200)
 	if err != nil {
 		return 0, err
@@ -169,7 +169,7 @@ func reconcileOneParked(ctx context.Context, s *store.Store, r store.Run) (bool,
 
 // resolveRun decides what a stuck run really was, or reports that it is still
 // legitimately in flight.
-func resolveRun(ctx context.Context, r store.Run, h *herdrcli.Client) (store.Run, bool) {
+func resolveRun(ctx context.Context, r store.Run, h herdr.Backend) (store.Run, bool) {
 	// Rows written before the run directory was recorded up front carry an
 	// empty one, so fall back to where the runner always puts it.
 	dir := r.RunDir
@@ -230,7 +230,7 @@ func endedAt(runDir string) *time.Time {
 func reconcileOnStart(s *store.Store) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	n, err := reconcileRuns(ctx, s, herdrcli.New())
+	n, err := reconcileRuns(ctx, s, hrdBackend())
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "bermuda: reconcile:", err)
 		return

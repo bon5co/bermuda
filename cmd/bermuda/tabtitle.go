@@ -5,7 +5,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/herdrcli"
+	"github.com/bon5co/bermuda/v3/internal/herdr"
 )
 
 // tabTitle is what a bermuda-only tab is called.
@@ -23,7 +23,7 @@ const tabTitle = "Bermuda TUI"
 // pane. It renames only when the board is the sole pane in that tab: a tab
 // shared with the user's own work is not bermuda's to rename, and a split-pane
 // board sits in a tab that belongs to whatever else is in it.
-func nameOwnTab(h *herdrcli.Client) {
+func nameOwnTab(h herdr.Backend) {
 	tabID := os.Getenv("HERDR_TAB_ID")
 	paneID := os.Getenv("HERDR_PANE_ID")
 	if tabID == "" || paneID == "" {

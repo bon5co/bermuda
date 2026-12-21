@@ -16,7 +16,6 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/herdrcli"
 	"github.com/bon5co/bermuda/v3/internal/mention"
 	"github.com/bon5co/bermuda/v3/internal/store"
 )
@@ -347,7 +346,7 @@ func threadSay(argv []string, kind store.ThreadKind) error {
 // It is a variable so tests can put a fake in its place. A test that built the
 // real one would prompt whichever agents happen to be running on this machine,
 // which is a test that types into somebody's live session.
-var theHerd = func() mention.Herd { return mention.FromHerdr(herdrcli.New()) }
+var theHerd = func() mention.Herd { return mention.FromHerdr(hrdBackend()) }
 
 // announce pushes a posted message into every live agent it mentions, and says
 // on stderr who was reached and who was not.

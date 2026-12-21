@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bon5co/bermuda/v3/internal/herdr"
 	"github.com/bon5co/bermuda/v3/internal/herdrcli"
 	"github.com/bon5co/bermuda/v3/internal/statefs"
 )
@@ -382,7 +383,9 @@ func (r *Run) quotaRefusal() string {
 
 // Runner executes jobs against a herdr server.
 type Runner struct {
-	Herdr *herdrcli.Client
+	// Herdr is whichever backend this process selected (herdr.Select). The TUI
+	// client satisfies it, so a bare *herdrcli.Client can still be assigned.
+	Herdr herdr.Backend
 	// StateDir holds per-run directories. It is bermuda's own state directory,
 	// not herdr's: the command layer resolves it and deliberately ignores
 	// HERDR_PLUGIN_STATE_DIR, because the scheduler runs with no herdr server
@@ -489,24 +492,39 @@ func (r *Runner) ExecuteIn(ctx context.Context, job Job, runID, runDir string) (
 		env[k] = v
 	}
 
-	pane, err := r.Herdr.TabCreate(ctx, spaceID, job.ID, job.CWD, env)
-	if err != nil {
-		return run, run.fail(fmt.Errorf("create tab: %w", err))
-	}
-	run.TabID, run.PaneID = pane.TabID, pane.PaneID
-
 	startTimeout := r.StartTimeout
 	if startTimeout == 0 {
 		startTimeout = 60 * time.Second
 	}
 	job.AgentArgs = withRunDirAccess(job.Kind, job.AgentArgs, runDir)
-	if err := r.startAgent(ctx, run, job, pane.PaneID, startTimeout); err != nil {
-		// The agent never ran, so there is nothing here for a human to attend
-		// to. Reclaim the tab rather than leaking one per failed start.
-		if closeErr := r.Herdr.TabClose(ctx, run.TabID); closeErr == nil {
-			run.TabID = ""
+	// One call opens the tab and starts the agent in it: how the backend gets
+	// there (a tab, a shell prompt, an agent start; or one headless terminal) is
+	// its own business. A Launched comes back whenever a tab exists, including
+	// when the start then failed, and the error already says which stage failed.
+	launched, err := r.Herdr.Launch(ctx, herdr.LaunchSpec{
+		WorkspaceID: spaceID,
+		TabLabel:    job.ID,
+		CWD:         job.CWD,
+		Env:         env,
+		AgentName:   run.AgentName,
+		Kind:        job.Kind,
+		AgentArgs:   job.AgentArgs,
+		RunID:       runID,
+		JobID:       job.ID,
+		Timeout:     startTimeout,
+	})
+	if launched != nil {
+		run.TabID, run.PaneID = launched.TabID, launched.PaneID
+	}
+	if err != nil {
+		if launched != nil {
+			// The agent never ran, so there is nothing here for a human to attend
+			// to. Reclaim the tab rather than leaking one per failed start.
+			if closeErr := r.Herdr.TabClose(ctx, run.TabID); closeErr == nil {
+				run.TabID = ""
+			}
 		}
-		return run, run.fail(fmt.Errorf("start agent: %w", err))
+		return run, run.fail(err)
 	}
 
 	return r.promptAndClassify(ctx, run, job, runDir)
@@ -706,39 +724,6 @@ func (r *Runner) prompt(ctx context.Context, agent, text string, timeout time.Du
 		}
 	}
 	return herdrcli.StatusUnknown, lastErr
-}
-
-// startAgent waits for the pane's shell prompt and starts the agent, retrying
-// while herdr still considers the pane busy.
-//
-// Shell readiness and agent-start readiness are decided by different parts of
-// herdr, so a pane can look idle to process-info and still be rejected as
-// agent_pane_busy for a moment afterwards.
-func (r *Runner) startAgent(ctx context.Context, run *Run, job Job, paneID string, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	if err := r.Herdr.WaitShellPrompt(ctx, paneID, timeout); err != nil {
-		return err
-	}
-	var lastErr error
-	for attempt := 0; ; attempt++ {
-		remaining := time.Until(deadline)
-		if remaining <= 0 {
-			return fmt.Errorf("agent did not start within %s: %w", timeout, lastErr)
-		}
-		_, err := r.Herdr.AgentStart(ctx, run.AgentName, job.Kind, paneID, remaining, job.AgentArgs...)
-		if err == nil {
-			return nil
-		}
-		if !herdrcli.Code(err, "agent_pane_busy") {
-			return err
-		}
-		lastErr = err
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(300 * time.Millisecond):
-		}
-	}
 }
 
 // lostSight reports whether a prompt wait ended by bermuda losing track of the

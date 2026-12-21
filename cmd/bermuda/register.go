@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"os"
 	"time"
-
-	"github.com/bon5co/bermuda/v3/internal/herdrcli"
 )
 
 // Telling herdr who this agent is.
@@ -42,7 +40,7 @@ func registerName(ctx context.Context, name string) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, registerTimeout)
 	defer cancel()
-	return herdrcli.New().AgentRename(ctx, pane, name)
+	return hrdBackend().AgentRename(ctx, pane, name)
 }
 
 // announce registers the identity best-effort and says nothing when it works.
@@ -82,7 +80,7 @@ func threadRegister(argv []string) error {
 	if *clear {
 		// Worth doing on the way out: a name left behind resolves to a pane whose
 		// session has ended, and the mention is reported as delivered.
-		if err := herdrcli.New().AgentClearName(ctx, pane); err != nil {
+		if err := hrdBackend().AgentClearName(ctx, pane); err != nil {
 			return err
 		}
 		fmt.Printf("%s is no longer named; it answers to its directory again\n", pane)
@@ -93,7 +91,7 @@ func threadRegister(argv []string) error {
 	if err != nil {
 		return err
 	}
-	if err := herdrcli.New().AgentRename(ctx, pane, id.Name); err != nil {
+	if err := hrdBackend().AgentRename(ctx, pane, id.Name); err != nil {
 		return err
 	}
 	fmt.Printf("%s is registered as %s — @%s now reaches it\n", pane, id.Name, id.Name)
