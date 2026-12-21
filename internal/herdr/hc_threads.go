@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/bon5co/bermuda/v3/internal/herdrcli"
 )
@@ -168,18 +169,29 @@ func (h *HC) thrTarget(ctx context.Context, target string) (string, error) {
 // one target. A target that still fails comes back as a *ThrNotDelivered, whose
 // message is the one hc gave.
 func (h *HC) AgentNotify(ctx context.Context, target, text string) error {
-	// R7: the 20 s per target is one deadline for the whole delivery, so the
-	// lookup of a name target counts against it (an hc:tN id costs no lookup)
-	// and an attempt still in flight when it passes is cancelled, not waited
-	// for. Send's own cap already clamps each attempt to what is left of its
-	// clock; this is the same bound over the part that runs before Send does.
-	ctx, cancel := context.WithTimeout(ctx, h.sendTotal())
-	defer cancel()
-	addr, err := h.thrTarget(ctx, target)
+	// R7: the 20 s per target is one deadline for the whole delivery. Send
+	// already clamps every attempt to what is left of its own clock, so an
+	// attempt in flight at the cap is cancelled and no new one starts; what it
+	// cannot see is the lookup of a name target before it (an hc:tN id costs
+	// none). That lookup runs under the same cap, and Send gets what is left.
+	total := h.sendTotal()
+	start := time.Now()
+	lookup, cancel := context.WithTimeout(ctx, total)
+	addr, err := h.thrTarget(lookup, target)
+	cancel()
 	if err != nil {
 		return thrNotDelivered(err)
 	}
-	if _, err := h.Send(ctx, addr, text); err != nil {
+	left := total - time.Since(start)
+	if left <= 0 {
+		// Not handed to Send: a zero total there means the default, a fresh 20 s.
+		return thrNotDelivered(&CallError{Cmd: "hc send", Kind: "timeout",
+			Message: fmt.Sprintf("the %s per target was used up looking up %s", total, strings.TrimSpace(target)),
+			Err:     context.DeadlineExceeded, ExitCode: -1})
+	}
+	capped := *h
+	capped.SendTotal = left
+	if _, err := capped.Send(ctx, addr, text); err != nil {
 		return thrNotDelivered(err)
 	}
 	return nil

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/bon5co/bermuda/v3/internal/herdr"
+	"github.com/bon5co/bermuda/v3/internal/herdr/herdrtest"
 )
 
 // R4 (S2.6): a mention resolves in two tiers. Tier 1 is the registered name,
@@ -134,5 +135,60 @@ func TestFXTierOneIsTheRegisteredNameOnly(t *testing.T) {
 	}
 	if got := pickTargets("ada", live[:2]); len(got) != 2 {
 		t.Errorf("pickTargets with nobody registered = %+v, want the label and the directory together", got)
+	}
+}
+
+// Production builds its herd from herdr.Shared(), not from an HC made by hand.
+// Under BERMUDA_HERDR=hc that is a bare *HC, so Live reads the registered name
+// apart from the terminal name (a wrapper, or any backend without ThrLive, would
+// fall back to AgentList, whose name falls back to the terminal name: tier 1
+// would then match on it).
+func TestFXTheSharedHCBackendKeepsTheRegisteredNameApart(t *testing.T) {
+	for _, k := range []string{"HERDR_BIN_PATH", "HC_TERMINAL_ID", "HERDR_PANE_ID", "HERDR_SOCKET_PATH"} {
+		t.Setenv(k, "")
+	}
+	t.Setenv(herdr.EnvBackend, "hc")
+	fake := herdrtest.NewHC(t).Use(herdr.EnvHCBin)
+	fake.OnRPC("doc.get", herdrtest.Result(hcAppDoc))
+	fake.OnRPC("terminal.list", hcTerminals(
+		hcTerm{addr: "t1", name: "ada", cwd: "/w/x", status: "idle", labels: map[string]string{"bermuda.name": "bo"}},
+		hcTerm{addr: "t2", name: "ada2", cwd: "/w/y", status: "idle", labels: map[string]string{"bermuda.name": "ada"}},
+	))
+	fake.OnCLI("send", herdrtest.Out(`{"started":true}`))
+	herdr.ResetShared()
+	t.Cleanup(herdr.ResetShared)
+
+	backend := herdr.Shared()
+	if _, ok := backend.(thrLister); !ok {
+		t.Fatalf("herdr.Shared() under hc is a %T, which has no ThrLive: tier 1 would match terminal names", backend)
+	}
+	r, err := Deliver(context.Background(), FromHerdr(backend), Message{Thread: "g", Author: "z", Body: "@ada ping"}, Self{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := targets(r); got != "hc:t2" {
+		t.Errorf("@ada told %q, want only hc:t2: registered as ada, while t1 is merely named ada", got)
+	}
+}
+
+// Tier 2 is the terminal's hc name and the directory's basename. The other
+// labels bermuda puts on a terminal describe its run, not who it is: a value such
+// as bermuda.state=idle must not make "@idle" reach every idle agent. (R4's "other
+// labels" is the TUI's pane label, whose hc analogue is the terminal name:
+// bm-orch confirmed, no other label values.)
+func TestFXRunLabelsAreNotNamesAnAgentAnswersTo(t *testing.T) {
+	h, fake := hcHerd(t,
+		hcTerm{addr: "t1", cwd: "/w/x", status: "idle", labels: map[string]string{
+			"bermuda.state": "idle", "bermuda.title": "nightly", "bermuda.job": "nightly-job"}},
+	)
+	r, err := Deliver(context.Background(), h, Message{Thread: "g", Author: "z", Body: "@idle @nightly @nightly-job hi"}, Self{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Delivered) != 0 || len(r.Missed) != 3 {
+		t.Errorf("delivered %v, missed %v: label values are not names", targets(r), r.Missed)
+	}
+	if n := len(fake.CLI("send")); n != 0 {
+		t.Errorf("hc send ran %d times", n)
 	}
 }

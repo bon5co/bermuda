@@ -32,8 +32,8 @@ func TestFXNotifyCancelsTheAttemptInFlightAtTheCapAndStartsNoMore(t *testing.T) 
 	if err == nil || !strings.HasPrefix(err.Error(), "not delivered: ") {
 		t.Fatalf("err = %v, want not delivered", err)
 	}
-	if !IsKind(err, "timeout") {
-		t.Errorf("err = %v, want the cancelled attempt's timeout", err)
+	if !IsKind(err, "timeout") || !strings.Contains(err.Error(), "no answer within") {
+		t.Errorf("err = %v, want the cancelled attempt's own timeout, which says how long it waited", err)
 	}
 	if took < time.Second || took > 4*time.Second {
 		t.Errorf("took %s: want about the 1.5s cap, not the 30s call deadline and not before the hung attempt started", took)
@@ -96,8 +96,8 @@ func TestFXNotifyDoesNotCutAnAttemptThatAnswersInsideTheCap(t *testing.T) {
 func TestFXNotifyCountsTheLookupOfANameAgainstTheCap(t *testing.T) {
 	h, fake := fastHC(t)
 	h.CallTimeout = 30 * time.Second
-	h.SendRetryEvery, h.SendRetryFor, h.SendTotal = 20*time.Millisecond, time.Hour, 1500*time.Millisecond
-	fake.OnRPC("terminal.list", thrList(thrTerm{addr: "t7", labels: map[string]string{"bermuda.agent": "bm-nightly"}}).After(time.Second))
+	h.SendRetryEvery, h.SendRetryFor, h.SendTotal = 20*time.Millisecond, time.Hour, 2*time.Second
+	fake.OnRPC("terminal.list", thrList(thrTerm{addr: "t7", labels: map[string]string{"bermuda.agent": "bm-nightly"}}).After(1500*time.Millisecond))
 	fake.OnCLI("send", herdrtest.Hang())
 
 	start := time.Now()
@@ -106,13 +106,31 @@ func TestFXNotifyCountsTheLookupOfANameAgainstTheCap(t *testing.T) {
 	if err == nil || !strings.HasPrefix(err.Error(), "not delivered: ") {
 		t.Fatalf("err = %v", err)
 	}
-	// Lookup 1 s, then the hung send: without the shared deadline that is 1 s +
-	// the send's own 1.5 s = 2.5 s.
-	if took < 1400*time.Millisecond || took > 2200*time.Millisecond {
-		t.Errorf("took %s, want about the 1.5s cap over lookup and send together", took)
+	// Lookup 1.5 s, then the hung send: without the shared cap that is the lookup
+	// plus the send's own 2 s, over 3.5 s. With it, the send gets what is left.
+	if took < 1900*time.Millisecond || took > 3*time.Second {
+		t.Errorf("took %s, want about the 2s cap over lookup and send together", took)
 	}
 	if n := fxCountSends(fake); n != 1 {
 		t.Errorf("hc send ran %d times, want the one hung attempt", n)
+	}
+}
+
+// A cap too small for anything never reads as a delivery: whether the lookup
+// is cut or finishes with nothing left, the result is "not delivered" and
+// nothing is typed. (A zero total handed to Send would mean its 20 s default,
+// and an expired one would return no error at all.)
+func TestFXNotifyWithACapOfOneMillisecondDeliversNothing(t *testing.T) {
+	h, fake := fastHC(t)
+	h.SendTotal = time.Millisecond
+	fake.OnRPC("terminal.list", thrList(thrTerm{addr: "t7", labels: map[string]string{"bermuda.agent": "bm-nightly"}}))
+	fake.OnCLI("send", herdrtest.Out(`{"started":true}`))
+	err := h.AgentNotify(context.Background(), "bm-nightly", "hi")
+	if err == nil || !strings.HasPrefix(err.Error(), "not delivered: ") {
+		t.Fatalf("err = %v, want not delivered", err)
+	}
+	if n := fxCountSends(fake); n != 0 {
+		t.Errorf("hc send ran %d times inside a 1ms cap", n)
 	}
 }
 

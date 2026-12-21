@@ -186,7 +186,7 @@ func TestFXLiveTerminalReportingDoneIsReusedWithItsConversation(t *testing.T) {
 			liveDone := func(turn int) herdrtest.Reply {
 				return herdrtest.Result(runnerTerm("t3", "live", turn, "done", map[string]string{"bermuda.run": "earlier", "bermuda.agent": agent}))
 			}
-			rig.fake.OnRPC("terminal.list", liveDone3List(agent)).Contains("bermuda.agent")
+			rig.fake.OnRPC("terminal.list", fxLiveDoneList(agent)).Contains("bermuda.agent")
 			rig.fake.OnRPC("terminal.get", herdrtest.Replies(liveDone(3), liveDone(3), liveDone(4))...)
 			job := hcJob()
 			job.Persistent, job.KeepContext = true, keep
@@ -223,7 +223,7 @@ func TestFXLiveTerminalReportingDoneIsReusedWithItsConversation(t *testing.T) {
 	}
 }
 
-func liveDone3List(agent string) herdrtest.Reply {
+func fxLiveDoneList(agent string) herdrtest.Reply {
 	return herdrtest.Result(runnerList(runnerTerm("t3", "live", 3, "done", map[string]string{"bermuda.run": "earlier", "bermuda.agent": agent})))
 }
 
