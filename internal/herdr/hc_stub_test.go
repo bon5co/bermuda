@@ -8,7 +8,6 @@ import (
 	"go/token"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/bon5co/bermuda/v3/internal/herdrcli"
 )
@@ -30,13 +29,6 @@ func TestSliceOwnedMethodsAreStubs(t *testing.T) {
 		"WorkspaceGet":   func() error { _, err := h.WorkspaceGet(ctx, "hc:spa1"); return err },
 		"WorkspaceList":  func() error { _, err := h.WorkspaceList(ctx); return err },
 		// s2 (hc_run.go)
-		"Launch":             func() error { _, err := h.Launch(ctx, LaunchSpec{}); return err },
-		"AgentGet":           func() error { _, err := h.AgentGet(ctx, "x"); return err },
-		"AgentPrompt":        func() error { _, err := h.AgentPrompt(ctx, "x", "y", time.Second); return err },
-		"AgentWait":          func() error { return h.AgentWait(ctx, "x", time.Second) },
-		"AgentRead":          func() error { _, err := h.AgentRead(ctx, "x"); return err },
-		"ReportPaneMetadata": func() error { return h.ReportPaneMetadata(ctx, "hc:t1", "bermuda", PaneMetadata{}) },
-		"TabClose":           func() error { return h.TabClose(ctx, "hc:t1") },
 		// s3 (hc_spaces.go)
 		"WorkspaceCreate": func() error { _, _, err := h.WorkspaceCreate(ctx, "x", "/", nil); return err },
 		"WorkspaceRename": func() error { return h.WorkspaceRename(ctx, "hc:vs-x", "y") },
