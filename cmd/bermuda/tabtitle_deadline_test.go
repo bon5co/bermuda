@@ -101,10 +101,10 @@ func fzBoardEnv(t *testing.T, settle time.Duration) {
 	hrdIsolate(t)
 	t.Setenv("BERMUDA_HERDR", "hc")
 	t.Setenv("HC_TERMINAL_ID", "t1")
-	old := tabTitleSettle
-	tabTitleSettle = settle
-	t.Cleanup(func() { tabTitleSettle = old })
-	t.Cleanup(tabTitleInFlight.Wait) // runs before the two above: cleanups are last in, first out
+	old := fzTabTitleSettle
+	fzTabTitleSettle = settle
+	t.Cleanup(func() { fzTabTitleSettle = old })
+	t.Cleanup(fzTabTitleInFlight.Wait) // runs before the two above: cleanups are last in, first out
 }
 
 // The board is not held by a herdr-app that hangs: nameOwnTab gives the rename
@@ -125,7 +125,7 @@ func TestFzAHungHerdrAppDoesNotHoldTheBoard(t *testing.T) {
 
 	// The board goes on; the rename is still waiting on herdr-app.
 	finished := make(chan struct{})
-	go func() { tabTitleInFlight.Wait(); close(finished) }()
+	go func() { fzTabTitleInFlight.Wait(); close(finished) }()
 	time.Sleep(100 * time.Millisecond) // long enough for the goroutine above to have run
 	select {
 	case <-finished:
@@ -154,7 +154,7 @@ func TestFzASlowRenameLandsAfterTheBoardHasGoneOn(t *testing.T) {
 	if returned := time.Since(start); returned > 700*time.Millisecond {
 		t.Fatalf("nameOwnTab waited %s for a rename the board would not wait for", returned)
 	}
-	tabTitleInFlight.Wait()
+	fzTabTitleInFlight.Wait()
 	if got, want := ttRenames(t, app), []map[string]string{{"id": "tb1", "name": tabTitle}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("herdr-app got %v, want %v", got, want)
 	}
@@ -191,7 +191,7 @@ func (fzPanicBackend) SpcTabOf(context.Context, string) (herdr.SpcTab, bool, err
 func TestFzAPanicInTheBackgroundRenameDoesNotTakeTheBoardDown(t *testing.T) {
 	fzBoardEnv(t, time.Second)
 	nameOwnTab(fzPanicBackend{})
-	tabTitleInFlight.Wait()
+	fzTabTitleInFlight.Wait()
 }
 
 // fzTUIBoard sets up the TUI path: a plugin pane that is alone in its tab.
@@ -211,9 +211,9 @@ func fzTUIBoard(t *testing.T) (*herdrtest.Fake, *herdrcli.Client) {
 func TestFzTheTUITabTitleStillWaitsForItsRename(t *testing.T) {
 	f, c := fzTUIBoard(t)
 	f.OnCLI("tab rename", herdrtest.Out(`{"id":"1","result":{}}`).After(600*time.Millisecond))
-	old := tabTitleSettle
-	tabTitleSettle = 50 * time.Millisecond
-	t.Cleanup(func() { tabTitleSettle = old })
+	old := fzTabTitleSettle
+	fzTabTitleSettle = 50 * time.Millisecond
+	t.Cleanup(func() { fzTabTitleSettle = old })
 
 	start := time.Now()
 	nameOwnTab(c)

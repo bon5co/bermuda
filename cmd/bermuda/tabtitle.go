@@ -34,7 +34,7 @@ const tabTitle = "Bermuda TUI"
 // Deadlines on that path (S1.7): the herdr-app call is bounded by its own call
 // deadline, 10 s by default, and nothing here shortens it. And the board does
 // not sit behind it: the rename runs in the background and nameOwnTab waits at
-// most tabTitleSettle for it, so a herdr-app that hangs costs the board a moment,
+// most fzTabTitleSettle for it, so a herdr-app that hangs costs the board a moment,
 // not the ten seconds the call is given. The TUI path below is unchanged:
 // synchronous, under its own 5 s.
 func nameOwnTab(h herdr.Backend) {
@@ -76,19 +76,19 @@ func nameOwnTab(h herdr.Backend) {
 	_ = h.TabRename(ctx, tabID, tabTitle)
 }
 
-// tabTitleSettle is how long nameOwnTab gives the hc rename to finish before it
+// fzTabTitleSettle is how long nameOwnTab gives the hc rename to finish before it
 // lets the board go on without it.
 //
 // Long enough that a herdr-app that answers does so before the board draws its
 // first frame, so the tab is not seen under its old name; short enough that one
 // that does not answer cannot hold the board. The call itself is not cut here:
 // it carries on in the background until its own deadline (S1.7).
-var tabTitleSettle = time.Second
+var fzTabTitleSettle = time.Second
 
-// tabTitleInFlight counts the hc renames still running in the background. Nothing
+// fzTabTitleInFlight counts the hc renames still running in the background. Nothing
 // in the program waits on it; a test joins it so a rename cannot outlive the
 // environment it was started in.
-var tabTitleInFlight sync.WaitGroup
+var fzTabTitleInFlight sync.WaitGroup
 
 // fzNameOwnTabInBackground starts nameOwnTabHC on its own goroutine and returns a
 // channel that closes when it has finished.
@@ -97,9 +97,9 @@ var tabTitleInFlight sync.WaitGroup
 // a goroutine nobody is waiting on must not be able to take the board down.
 func fzNameOwnTabInBackground(h herdr.Backend, terminal string) <-chan struct{} {
 	done := make(chan struct{})
-	tabTitleInFlight.Add(1)
+	fzTabTitleInFlight.Add(1)
 	go func() {
-		defer tabTitleInFlight.Done()
+		defer fzTabTitleInFlight.Done()
 		defer close(done)
 		defer func() { _ = recover() }()
 		nameOwnTabHC(h, terminal)
@@ -107,9 +107,9 @@ func fzNameOwnTabInBackground(h herdr.Backend, terminal string) <-chan struct{} 
 	return done
 }
 
-// fzSettle waits for done, but no longer than tabTitleSettle.
+// fzSettle waits for done, but no longer than fzTabTitleSettle.
 func fzSettle(done <-chan struct{}) {
-	timer := time.NewTimer(tabTitleSettle)
+	timer := time.NewTimer(fzTabTitleSettle)
 	defer timer.Stop()
 	select {
 	case <-done:
