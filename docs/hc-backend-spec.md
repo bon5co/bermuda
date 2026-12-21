@@ -200,3 +200,18 @@ internal/herdr/hc_threads.go (s1), hc_run.go (s2), hc_spaces.go (s3) and cmd/ber
 - s2: internal/runner/*, cmd/bermuda/boardanchor.go, internal/herdr/hc_run.go (+ tests).
 - s3: cmd/bermuda/{flowspace,reconcile,tabtitle}.go, internal/herdr/hc_spaces.go (+ tests).
 Helper-name prefixes: s1 `thr`, s2 `run`, s3 `spc`.
+
+
+## 8. Rulings (bm-orch, 2026-12-21)
+
+Answers to questions raised by the acceptance review and the slices. Each is binding on the slice that owns the file.
+
+- **R1 (S1.5, S4.5).** "Left untouched" is total: under hc, reconcile does not touch a run whose ids belong to the other backend in any way, including adopting its result.json. Such a run stays as it is. (owner s3)
+- **R2 (S4.6).** Under hc, the board renames its tab only when the board terminal is the only terminal of its tab, the same rule as the TUI path today. (owner s3)
+- **R3 (S2.10, S4.5).** When `doc.get bermuda-spaces` fails or errors, virtual-space threads (`hc:vs-*`) are left as they are: neither closed nor counted live. herdr-app spaces still sync. (owner s3; s1 code if sync lives there)
+- **R4 (S2.6).** Two tiers. Tier 1 = registered name = the `bermuda.name` label only; it must never match on the hc terminal name. Tier 2 = one union tier: hc terminal name, other labels, cwd basename. (owner fx1, internal/mention)
+- **R5 (S3.6, S4.5).** Reconcile finds a finished terminal through run.TabID `hc:tN` (name fallback via `bermuda.agent` label) and ends the run done, never orphaned. (owner s3)
+- **R6 (S3.2, S3.6).** A persistent agent whose terminal has finished is relaunched, not reused: the runner's reuse switch skips StatusDone when the PaneID starts `hc:`; the finished owned terminal is removed (S3.10 owned kill+rm) and a fresh one launched under the same name. The s2 test pinning the old behaviour (TestHCPersistentFinishedTerminalIsReusedAndFails_RulingPending) is replaced by one asserting relaunch. (owner fx1)
+- **R7 (S2.7).** The 20 s per-target cap is a deadline: an attempt still in flight at 20 s is cancelled, and no new attempt starts. (owner fx1)
+- **R8 (S3.5, S3.7).** Timeout 0 on hc means no cap, the same as the TUI backend: AgentPrompt/AgentWait wait on ctx only. No default budget is invented. (no change)
+- **R9 (test kit).** `herdrtest.Fake` orders call dirs numerically, so Calls()/CLI()/RPC() are in true order past 9 processes. (owner fx1)
