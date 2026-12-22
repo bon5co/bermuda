@@ -46,6 +46,11 @@ var (
 	// looked for (R23), and faLaunchLookEvery the pause between looks.
 	faLaunchLookFor   = 2 * time.Second
 	faLaunchLookEvery = 250 * time.Millisecond
+	// fcStartPoll is the pause between two looks at an agent that has not reported
+	// a status yet (R24). claude reports its first about 0.9 s after it was started
+	// and a look takes about 25 ms (measured, hc 0.1.23), so this decides how much
+	// later than that the first prompt goes in.
+	fcStartPoll = 100 * time.Millisecond
 )
 
 // runPhaseToken is the pane token the runner puts the run's phase in
@@ -57,6 +62,10 @@ const runPhaseToken = "bermuda_phase"
 // creates.
 const RunBermudaSpaceID = VirtualSpacePrefix + "bermuda"
 
+// fcBoardApp is what bermuda's board calls itself in the status it reports on its
+// own terminal (R12).
+const fcBoardApp = "bermuda"
+
 // ---------------------------------------------------------------- S3.1 launch
 
 // Launch starts a run's agent headless with "hc run --bg" (S3.1, S3.4).
@@ -67,8 +76,8 @@ const RunBermudaSpaceID = VirtualSpacePrefix + "bermuda"
 // run's agent name as its hc name (S3.2), and is parented to the board's
 // terminal when one is open (S3.3) so it shows under it in herdr-app.
 //
-// The agent is not waited for: the first prompt is delivered by AgentPrompt,
-// which retries a send to a terminal that is still starting (S2.7).
+// The agent is not waited for: that is FcAwaitStart's, which the runner calls
+// before the first prompt (R24).
 //
 // A *Launched comes back only when a terminal exists. Every failure of "hc run"
 // is "create tab: ..."; when hc said why, there is no terminal and the Launched is
@@ -184,9 +193,10 @@ func runCheckSpec(spec LaunchSpec) error {
 //
 //	run --bg --outlive-parent --no-notify --name <hcname> --cwd <cwd>
 //	    --label bermuda.run=.. --label bermuda.job=.. --label bermuda.agent=..
-//	    [--label bermuda.space=..] [--parent <anchor>] -- env K=V... <kind> <args>
+//	    [--label bermuda.space=..] [--parent <anchor>] -- env K=V... <program> <args>
 //
-// The environment is sorted so the same spec always makes the same command.
+// The program is the kind's (fcProgram). The environment is sorted so the same spec
+// always makes the same command.
 func runLaunchArgs(spec LaunchSpec, anchor string) []string {
 	args := []string{"run", "--bg", "--outlive-parent", "--no-notify", "--name", spec.AgentName}
 	if spec.CWD != "" {
@@ -215,13 +225,34 @@ func runLaunchArgs(spec LaunchSpec, anchor string) []string {
 			args = append(args, k+"="+spec.Env[k])
 		}
 	}
-	args = append(args, spec.Kind)
+	args = append(args, fcProgram(spec.Kind))
 	return append(args, spec.AgentArgs...)
 }
 
-// runAnchor is the address of the live terminal labelled bermuda.anchor=1, or
-// "" when there is none or hc could not say (S3.3, S3.11). With several, the
-// lowest address wins, so the choice is the same on every call.
+// fcProgram is the program an agent kind runs (R34). A kind is herdr's name for an
+// agent, and for these two the program is called something else ("cursor" is the
+// editor); "herdr agent start" makes the same substitution on the TUI.
+func fcProgram(kind string) string {
+	switch kind {
+	case "cursor":
+		return "cursor-agent"
+	case "kiro":
+		return "kiro-cli"
+	}
+	return kind
+}
+
+// fcAnchors reports whether runs can be shown under a terminal labelled as the
+// anchor: only while the board is what reports a status in it (R29). A board that
+// was killed leaves its labels on the shell it ran in, or on whatever program is
+// started there next, and herdr-app shows a run under neither.
+func fcAnchors(t Terminal) bool {
+	return t.Live() && t.Address != "" && t.Status != nil && t.Status.App == fcBoardApp
+}
+
+// runAnchor is the address of the open board's terminal, labelled bermuda.anchor=1
+// (fcAnchors), or "" when there is none or hc could not say (S3.3, S3.11). With
+// several, the lowest address wins, so the choice is the same on every call.
 func (h *HC) runAnchor(ctx context.Context) string {
 	terms, err := h.ListTerminals(ctx, ListOpts{Labels: map[string]string{LabelAnchor: "1"}})
 	if err != nil {
@@ -229,7 +260,7 @@ func (h *HC) runAnchor(ctx context.Context) string {
 	}
 	var live []string
 	for _, t := range terms {
-		if t.Live() && t.Address != "" {
+		if fcAnchors(t) {
 			live = append(live, t.Address)
 		}
 	}
@@ -415,10 +446,99 @@ func runAgentOf(t Terminal) *herdrcli.Agent {
 		a.Agent = t.Status.App
 		a.InteractiveReady = t.Live() && t.Status.State != ""
 	}
-	if a.Agent == "" && t.Foreground != nil {
-		a.Agent = t.Foreground.Name
+	if t.Foreground != nil {
+		if a.Agent == "" {
+			a.Agent = t.Foreground.Name
+		}
+		if t.Foreground.CWD != "" {
+			// Where the agent works (R30); the terminal's own is where it was opened.
+			a.CWD = t.Foreground.CWD
+		}
 	}
 	return a
+}
+
+// ------------------------------------------------------------- R24 agent start
+
+// FcStarted is an agent that has reported a status, as the look that saw it found
+// it. FcPromptStarted types the prompt from that look, so knowing that the agent is
+// there costs hc no question AgentPrompt would not have asked.
+type FcStarted struct {
+	target string
+	seen   Terminal
+}
+
+// FcNotStarted is an agent that cannot be given a prompt because it never reported
+// a status (R24). Nothing was typed into it.
+type FcNotStarted struct {
+	// ID is the terminal, "hc:t7".
+	ID string
+	// Finished: its program has ended. Otherwise it is still there and silent.
+	Finished bool
+	// Waited is how long it was given.
+	Waited time.Duration
+}
+
+func (e *FcNotStarted) Error() string {
+	if e.Finished {
+		return fmt.Sprintf("the agent in %s ended before it reported a status; nothing was typed", e.ID)
+	}
+	return fmt.Sprintf("the agent in %s never reported a status within %s, so nothing was typed: it is at a start-up dialog, or its hc integration is missing", e.ID, e.Waited)
+}
+
+// FcAwaitStart waits up to timeout for an agent to report a status, any status, and
+// returns it ready for its first prompt (R24). One that has already reported costs a
+// single look.
+//
+// hc refuses to type into an agent it knows to be blocked, but it can only know what
+// the agent reports: one that stops at a dialog on its way up has reported nothing,
+// so hc types the prompt into the dialog, and no turn ever comes of it.
+//
+// The error is a *FcNotStarted when the agent was still silent at the end, or its
+// terminal finished meanwhile. A look that fails in any other way is made again
+// (R19); if none succeeded, the error is of the class "agent_prompt_stalled",
+// because then nobody knows what the agent reported. A terminal that does not exist
+// is the "gone" class, and a ctx that ends is its error.
+func (h *HC) FcAwaitStart(ctx context.Context, target string, timeout time.Duration) (*FcStarted, error) {
+	deadline := time.Now().Add(timeout)
+	t, err := h.faResolve(ctx, target, fcStartPoll, deadline)
+	if err != nil {
+		if herdrcli.Code(err, CodeAgentGone) || ctx.Err() != nil {
+			return nil, err
+		}
+		return nil, faStalled(nil, "%s could not be looked up within %s, nothing was typed: %v", target, timeout, err)
+	}
+	for {
+		switch {
+		case !t.Live():
+			return nil, &FcNotStarted{ID: t.ID(), Finished: true, Waited: timeout}
+		case t.Status != nil && t.Status.State != "":
+			return &FcStarted{target: target, seen: t}, nil
+		}
+		pause := time.Until(deadline)
+		if pause <= 0 {
+			return nil, &FcNotStarted{ID: t.ID(), Waited: timeout}
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(min(pause, fcStartPoll)):
+		}
+		next, err := h.faLook(ctx, t.Address, deadline)
+		switch {
+		case err == nil:
+			t = next
+		case ctx.Err() != nil:
+			return nil, ctx.Err()
+		case IsNotFound(err):
+			return nil, GoneError(target)
+		}
+	}
+}
+
+// FcPromptStarted is AgentPrompt for an agent FcAwaitStart has just returned.
+func (h *HC) FcPromptStarted(ctx context.Context, started *FcStarted, text string, timeout time.Duration) (herdrcli.AgentStatus, error) {
+	return h.fcPromptFrom(ctx, started.target, started.seen, text, timeout)
 }
 
 // ---------------------------------------------------- S3.5 / S3.7 prompt, wait
@@ -449,6 +569,12 @@ func (h *HC) AgentPrompt(ctx context.Context, target, text string, timeout time.
 		}
 		return herdrcli.StatusUnknown, faStalled(nil, "%s could not be looked up, nothing was typed: %v", target, err)
 	}
+	return h.fcPromptFrom(ctx, target, t, text, timeout)
+}
+
+// fcPromptFrom is AgentPrompt from the point where the agent has been looked at: t
+// is that look.
+func (h *HC) fcPromptFrom(ctx context.Context, target string, t Terminal, text string, timeout time.Duration) (herdrcli.AgentStatus, error) {
 	sent, err := h.faSendPrompt(ctx, t.Address, text)
 	if err != nil {
 		if IsKind(err, "unavailable") {

@@ -162,9 +162,9 @@ func TestLaunchLabelsTheWorkspaceOnlyWhenThereIsOne(t *testing.T) {
 func TestLaunchParentsTheRunToTheLiveAnchor(t *testing.T) {
 	h, fake := fastHC(t)
 	fake.OnRPC("terminal.list", herdrtest.Result(runList(
-		runTerm("t10", "live", 0, "", map[string]string{"bermuda.anchor": "1"}),
+		fcBoardTerm("t10", "live", "bermuda"),
 		runTerm("t2", "finished", 0, "", map[string]string{"bermuda.anchor": "1"}),
-		runTerm("t3", "live", 0, "", map[string]string{"bermuda.anchor": "1"}),
+		fcBoardTerm("t3", "live", "bermuda"),
 	)))
 	fake.OnCLI("run", herdrtest.Out(runStarted))
 
