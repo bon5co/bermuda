@@ -5,24 +5,27 @@ A job is a schedule plus the exact agent invocation it produces.
 ## How a run behaves
 
 A headless run is invisible until it finishes, and a run that stops to ask a
-question is a lost run. Bermuda runs each job as an interactive Herdr agent
-instead, so `herdr agent attach` drops you into one while it is happening. Three
+question is a lost run. Bermuda runs each job as an interactive agent in a
+terminal of its own instead, so `hc attach` drops you into one while it is
+happening, with or without the Herdr app's window open. Three
 things follow from that, and they are most of the design:
 
 - **Park, never drop.** A timeout, a `blocked` agent, and "the agent exited
   without writing `result.json`" all park the run for a human rather than
-  discarding it. The tab is left open, so the work is still there to look at.
+  discarding it. The terminal is left open, so the work is still there to look at:
+  `bermuda run show <run>` prints its address as `tab  hc:t9`, and `hc attach t9`
+  puts you in it. When you are done with it, `hc kill t9`.
 - **One result channel.** Each run gets `BERMUDA_RUN_DIR`, and the `result.json`
   the agent writes there is the *only* authority on the outcome. Terminal output
   is archived as `transcript.txt` for humans and is never parsed — an agent's
   narration of its own success is the least reliable artifact in the system.
-- **A workspace Bermuda owns.** Runs live in a workspace Bermuda created,
-  identified by the id recorded in `~/.bermuda/workspace.json` — never by being
-  called Bermuda, which may be a name you already used. A space Bermuda did not
-  make is never adopted, so your own session is never touched.
+- **Only terminals it started.** A run opens no tab in your window and lands in none
+  of your spaces. Its terminal is marked with the run and job it belongs to, and
+  Bermuda closes nothing without that mark. While [a board is
+  open](board.md#in-the-herdr-apps-sidebar), runs are listed under it in the sidebar.
 
 Every job has two identifiers. The **id** is the handle you type
-(`bermuda job run bl-board-review`) and is used for agent names and run
+(`bermuda job run nightly-review`) and is used for agent names and run
 directories, so it stays slug-shaped and stable. The **name** is free text for
 humans, and is what the board lists. Both are unique: `job add` refuses an id
 that already exists, and no two jobs may share a name, since the board
@@ -74,7 +77,7 @@ capability cannot change underneath it without the job changing.
 from 100000 to 1000000:
 
 ```bash
-bermuda job edit rt-template-daily --autocompact 200000
+bermuda job edit daily-brief --autocompact 200000
 ```
 
 Every model turn rereads the conversation so far, so on a long run the same
@@ -128,14 +131,14 @@ waits for `y`, since anything else cancels. Deleting a job keeps its runs, so
 pruning loses the schedule, not the record of what happened.
 
 `--persistent` reuses one long-lived agent per job instead of starting a fresh
-one each run, skipping tab and startup cost. The agent's context is cleared
+one each run, skipping startup cost. The agent's context is cleared
 with `/clear` before every run, so runs stay independent.
 
 The jobs tab fills the space to the right of the table with an inspector for
 the selected job: state, schedule, when it next fires, model, timeout, tags,
 working directory, permissions, and how the last run went. It is a summary —
 the full record, the prompt, and the run history are on the detail page. The
-panel is dropped when the pane is too narrow to render it legibly.
+panel is dropped when the terminal is too narrow to render it legibly.
 
 Text too long for its column scrolls, the way a station board scrolls a
 destination that does not fit, rather than being cut off. An ellipsis says
@@ -145,16 +148,16 @@ its own phase.
 
 ## Editing from the board
 
-Jobs are fully editable in the TUI — no CLI round trip needed.
+Jobs are fully editable on the board — no CLI round trip needed.
 
 | key | action |
 |-----|--------|
 | `n` | new job (id is derived from the name) |
 | `e` | edit the selected job |
 | `D` | delete the job (run history is kept) |
-| `l` `→` `enter` | descend: jobs → job → agent, or runs → run → its job |
+| `l` `→` `enter` | descend: jobs → job, or runs → run → its job |
 | `h` `←` `esc` | ascend one level |
-| `tab` | cycle the THREADS / JOBS / RUNS tabs |
+| `tab` | cycle the tabs |
 | `space` | toggle a yes/no field |
 | `ctrl+s` | save (in a text field: commit the field; otherwise: save the job) |
 

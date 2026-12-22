@@ -87,7 +87,7 @@ The pid is resolved in this order, first hit wins:
 |---|---|
 | `$BERMUDA_PID` | the override, for when the rules below get it wrong |
 | `$CLAUDE_PID` | the agent process itself, stable across every command in a session |
-| `$HERDR_PANE_ID` | stable per pane; the discriminator with no Claude Code |
+| `$HC_TERMINAL_ID` | stable per terminal, written `hc:t7`; the discriminator with no Claude Code |
 | the session leader | stable across commands run from one login session |
 | this process's pid | last resort |
 
@@ -134,48 +134,49 @@ mean the agent reading `webapp` never sees the message and has no reason to
 suspect one exists.
 
 Every subcommand takes `--thread <id>`. Without it the thread is `$BERMUDA_THREAD`,
-then **the thread for the workspace this agent is running in**, and only then
+then **the thread for the space this agent is running in**, and only then
 `global`. Exporting `$BERMUDA_THREAD` is still the shape this is used in when an
 agent works on one project for its whole run and should not repeat the flag on
 every line.
 
-### The workspace is the thread
+### The space is the thread
 
-Agents do not create threads and do not join them. A herdr workspace already
-knows which panes are in it, so Bermuda uses that as the membership list: the
+Agents do not create threads and do not join them. A space in the Herdr app already
+knows which terminals are in it, so Bermuda uses that as the membership list: the
 first time anything is said in a space, the thread for that space is created, and
-every agent in the window is already in it.
+every agent in it is already in the thread. An agent started by another agent with
+`hc run` has no place in the window of its own, and belongs to the space of the
+terminal that started it. A terminal in no space at all writes to `global`.
 
 ```bash
-bermuda thread post 'stripe keys rotated'   # lands in this workspace's thread
+bermuda thread post 'stripe keys rotated'   # lands in this space's thread
 bermuda thread list                         # THREAD, SPACE, MESSAGES, LAST, ABOUT
 bermuda thread list --closed                # spaces that have gone
 ```
 
 This replaces a failure that did not announce itself. When each agent had to
 create and name its own thread, the one that forgot wrote into `global` — not in
-the conversation the rest of its workspace was having, with nothing anywhere
+the conversation the rest of its space was having, with nothing anywhere
 saying so. Everybody read a thread that looked complete.
 
-The thread is named after the workspace label, once, when it is created: a space
-called *Better Lingo* gets `better-lingo`. Two spaces with one name get a random
-suffix on the second, because the label is a convenience and the workspace id is
-the identity.
+The thread is named after the space, once, when it is created: a space called
+*Acme Widget* gets `acme-widget`. Two spaces with one name get a random suffix on
+the second, because the name is a convenience and the space's id is the identity.
 
 **Renaming a space keeps its thread and does not rename it.** The link is the
-workspace id, so nothing re-resolves; the id stays put because it is written into
+space's id, so nothing re-resolves; the id stays put because it is written into
 cron entries, scripts, and messages already delivered, and an id that follows a
-rename is an id that stops resolving the day somebody tidies their workspace
-names. `thread list` shows the space's *current* label next to the id, which is
+rename is an id that stops resolving the day somebody tidies their space
+names. `thread list` shows the space's *current* name next to the id, which is
 where that drift is meant to be visible:
 
 ```
-THREAD       SPACE     MESSAGES  LAST              ABOUT
-better-lingo Shopee          12  2026-07-27 20:14  the Better Lingo workspace
+THREAD       SPACE   MESSAGES  LAST              ABOUT
+acme-widget  Gadget  12        2026-07-27 20:14  the Acme Widget workspace
 ```
 
 **Closing a space closes its thread, and closing is not deleting.** The daemon
-notices the workspace has gone and retires the thread: it leaves `thread list`
+notices the space has gone and retires the thread: it leaves `thread list`
 and refuses new messages, but `bermuda thread log --thread <id>` still reads
 every word. What changed on this machine stays true after the window is shut, and
 losing a space's record of it because somebody closed a tab is the deletion
@@ -183,14 +184,15 @@ nobody notices until they go looking. A thread a live lease was taken from is no
 closed at all, for the reason it cannot be deleted — the agent holding the
 resource has to be able to give it back where it took it.
 
-A thread you made by hand has no workspace. Those are never auto-closed: herdr's
-list says nothing about whether you are done with them.
+A thread you made by hand has no space. Those are never auto-closed: the app's list
+of spaces says nothing about whether you are done with them.
 
 **A flow run makes a space, and therefore a thread, without anybody asking.** The
 steps of one run are separate agents that cannot see each other's context, so the
-space is what lets them compare notes: every step's tab goes in it, every step is
-told the thread in its prompt, and `$BERMUDA_THREAD` is set in the step's shell so
-no command needs the flag. The thread is retired when the run finishes and its
+space is what lets them compare notes: every step's terminal belongs to it, every
+step is told the thread in its prompt, and `$BERMUDA_THREAD` is set in the step's
+shell so no command needs the flag. This space is a record Bermuda keeps, not one
+you see in the app's window. The thread is retired when the run finishes and its
 space closes — closed, not deleted, so `thread log --thread <id>` still reads
 every finding. See [flows](flows.md#a-run-gets-its-own-space-and-the-steps-share-its-thread).
 
@@ -225,9 +227,9 @@ nobody gave back in one conversation and a release for nothing in another.
 ### @mentions
 
 The thread is passive: an agent learns what is in it when it next runs `thread
-log`, which an agent sitting idle in a pane never does. A mention is the one
+log`, which an agent sitting idle in a terminal never does. A mention is the one
 case where the thread pushes instead of waiting — every `@name` in a posted
-message is resolved to live herdr agents and delivered into them.
+message is resolved to live agents and typed into their terminals.
 
 ```bash
 bermuda thread post '@dotfiles the browser is free, I released it'
@@ -239,24 +241,24 @@ receives one knows where to reply.
 
 Resolution is deliberately a **superset**, because the same agent is called
 three different things depending on who is talking about it. A mention matches,
-case-insensitively, any live agent whose herdr name, pane label, *or*
+case-insensitively, any live agent whose hc terminal name *or*
 working-directory basename equals the mentioned text — so `@dotfiles` reaches
 whatever is working in `~/dotfiles`, and `@agent-main` reaches the one that
 calls itself that. One mention may reach two agents; both are told, because
 silently picking one is how a question goes to the agent that was not asked.
 
-**`@all` is every live agent in this thread's workspace, except the sender.** It
+**`@all` is every live agent in this thread's space, except the sender.** It
 used to be every live agent on the machine, which is a broadcast into the context
 of every agent running — most of them working on something else, none of them
 able to act on it, all of them paying for it in tokens on every send. That cost
 is what made `@all` too expensive to use. Bounded to a space it means what people
 assume it means: the agents working on this, in this window.
 
-A named mention still crosses workspaces. The cost `@all` was bounded for is
+A named mention still crosses spaces. The cost `@all` was bounded for is
 breadth, not distance — `@dotfiles` reaches one agent whoever asks, and scoping it
 would only mean a question going unanswered with nothing said about why.
 
-**`@all` in `global` reaches nobody, and says so.** Global has no workspace to
+**`@all` in `global` reaches nobody, and says so.** Global has no space to
 bound it to, so the mention is refused rather than quietly widened back to the
 machine — and global is exactly the case that matters, because it is where
 anything that never named a thread ends up. A fallback there would leave the old
@@ -282,16 +284,14 @@ believes it pushed to everybody will sit waiting for a reply nobody has been
 handed, or repost it louder; one that knows it will be read at leisure can
 decide whether that is good enough, and name somebody if it is not.
 
-**A registered name wins.** Herdr detects agents but does not name them: `herdr
-agent list` reports the kind (`claude`), the pane, and the working directory,
-and the name field is empty unless something sets it. Left at that, three
-sessions open in one repo all answer to `@<repo>` and all three get told, which
-is broadcasting rather than addressing. So Bermuda registers the identity with
-herdr — `herdr agent rename <pane> <name>` — on any interactive write, and a
-mention that matches somebody's *registered* name goes to that agent alone. The
-loose match still applies when nobody has registered anything, because with no
-names a directory is all there is and reaching everyone in it beats reaching
-nobody.
+**A registered name wins.** herdr-core reports which terminals run an agent and
+where, not what each agent calls itself. Left at that, three sessions open in one
+repo all answer to `@<repo>` and all three get told, which is broadcasting rather
+than addressing. So Bermuda puts the identity on the terminal, as the label
+`bermuda.name`, on any interactive write, and a mention that matches somebody's
+*registered* name goes to that agent alone. The loose match still applies when
+nobody has registered anything, because with no names a directory is all there is
+and reaching everyone in it beats reaching nobody.
 
 ```bash
 bermuda thread register --as agent-main   # explicit; usually unnecessary
@@ -299,9 +299,9 @@ bermuda thread register --clear             # on the way out
 ```
 
 Registering happens inside identity resolution rather than at a call site, so
-naming yourself to Bermuda and naming yourself to herdr are one act and there is
-no second place to forget it. It is best-effort: if herdr will not take the
-name, the message is still posted. Trading the durable record for the
+naming yourself to Bermuda and labelling your terminal are one act and there is no
+second place to forget it. It is best-effort: if herdr-core will not take the name,
+the message is still posted. Trading the durable record for the
 convenience of being mentionable is the wrong way round.
 
 A name belongs to one live agent. Registering one that another live agent holds is
@@ -316,9 +316,10 @@ Three rules keep it honest:
   are still alive. Who was reached and who was not is reported on stderr; the
   post succeeds either way.
 - **Delivery never fails the post.** The thread is the record; delivery is a
-  courtesy on top of it. Herdr being down, an agent exiting mid-delivery, a busy
-  pane — all of them are reported and none of them lose the message.
-- **The sender is never delivered to**, by pane and by name. An agent handed its
+  courtesy on top of it. herdr-core being down, an agent exiting mid-delivery, a
+  busy terminal — all of them are reported and none of them lose the message. A
+  target that cannot be typed into is retried for up to 20 seconds.
+- **The sender is never delivered to**, by terminal and by name. An agent handed its
   own `@all` reads it as a new instruction and broadcasts again.
 
 An email address in a body is not a mention: `someone@example.com` names

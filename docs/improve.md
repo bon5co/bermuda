@@ -1,6 +1,6 @@
 # IMPROVE — discoveries, mistakes and recoveries
 
-**IMPROVE** is the second tab on `bermuda board`, immediately after A.LOG.
+**IMPROVE** is the third tab on `bermuda board`, after A.LOG and CHK.L.
 Each lesson is one Markdown file and one card: kind, repository, branch, topic,
 creation time and body. The kinds are **discovery**, **mistake** and
 **recovery**, written as words on the cards. Bodies have **no word limit**.
@@ -86,6 +86,6 @@ must not become a permanent global rule.
 
 The [bermuda-self-improve skill](../skills/bermuda-self-improve/SKILL.md) carries
 this workflow for Codex, Claude Code and other CLI-capable agents. On the board,
-`2` opens IMPROVE or returns to its latest entry; `/` searches kind, repository,
+`3` opens IMPROVE or returns to its latest entry; `/` searches kind, repository,
 branch, topic and body; `j` / `k`, the wheel and paging keys scroll the full
 body. New entries and filesystem edits refresh every three seconds.
