@@ -134,6 +134,7 @@ func (w *Flow) consult(ctx context.Context, job store.Job, def flow.Flow, cfg fl
 
 	consult := ledger.Consults + 1
 	dir := overwatchDir(runDir, consult)
+	again := feRanBefore(dir) // a supervisor that was killed during this consult
 	if err := w.prepare(dir); err != nil {
 		return Decision{Decision: flow.DecidePark, Why: "the overwatch's directory could not be written: " + err.Error()}
 	}
@@ -145,7 +146,7 @@ func (w *Flow) consult(ctx context.Context, job store.Job, def flow.Flow, cfg fl
 		Effort: cfg.Effort,
 		Kind:   cfg.Kind,
 	}
-	sr := StepRun{ID: step.ID, Index: -1, Kind: "overwatch", Dir: dir, Attempt: consult}
+	sr := StepRun{ID: step.ID, Index: -1, Kind: "overwatch", Dir: dir, Attempt: consult, feAgain: again}
 	w.runAgentStep(ctx, job, step, flow.Values{}, runID, &sr)
 
 	ledger.Consults = consult

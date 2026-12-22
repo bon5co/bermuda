@@ -121,6 +121,9 @@ type Job struct {
 	// run. Auto-compact is the bound; a job that keeps context without one
 	// ends up spending its window on its own history.
 	KeepContext bool
+	// feAgain marks a flow step that has been started before, so that a terminal its
+	// earlier attempt left under hc is ended before this one is launched (R35).
+	feAgain bool
 }
 
 // persistentAgentName is the stable agent name for a persistent job. It does
@@ -534,6 +537,11 @@ func (r *Runner) ExecuteIn(ctx context.Context, job Job, runID, runDir string) (
 	spaceID, err := r.spaceFor(ctx, job)
 	if err != nil {
 		return run, run.fail(fmt.Errorf("ensure workspace: %w", err))
+	}
+	if job.feAgain {
+		if err := r.feEndEarlier(ctx, runID, run.AgentName); err != nil {
+			return run, run.fail(err)
+		}
 	}
 
 	env := map[string]string{"BERMUDA_RUN_DIR": runDir, "BERMUDA_JOB_ID": job.ID}

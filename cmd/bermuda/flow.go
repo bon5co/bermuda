@@ -360,6 +360,16 @@ func runFlow(ctx context.Context, s *store.Store, j store.Job, rec store.Run, op
 	if err != nil {
 		return nil, err
 	}
+	r := &runner.Runner{Herdr: hrdBackend(), StateDir: stateDir()}
+	// A resume that is refused leaves everything as it was: the row, the space and its
+	// name, and the terminals (R38, R35). A run that is only starting has nothing here
+	// to be refused for.
+	if err := feOtherBackend(r.Herdr, rec, "resume"); err != nil {
+		return nil, err
+	}
+	if err := r.FeResumable(ctx, j, def, rec.ID, rec.RunDir); err != nil {
+		return nil, fmt.Errorf("run %s was not resumed: %w", rec.ID, err)
+	}
 	// Declare every step before any of them runs, so a flow that dies at
 	// step one still says it had four.
 	if err := s.SeedRunSteps(ctx, rec.ID, def.Steps); err != nil {
@@ -385,7 +395,6 @@ func runFlow(ctx context.Context, s *store.Store, j store.Job, rec store.Run, op
 	}
 	briefFlowSpace(ctx, s, space, def, rec, resumed)
 
-	r := &runner.Runner{Herdr: hrdBackend(), StateDir: stateDir()}
 	w := &runner.Flow{
 		Launch: r.ExecuteIn,
 		Space:  space,

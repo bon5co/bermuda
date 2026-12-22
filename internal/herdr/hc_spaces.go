@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -307,19 +308,19 @@ func (h *HC) WorkspaceRename(ctx context.Context, workspaceID, label string) err
 // is one nobody can find to close again. A space with no entry is the "no such
 // workspace" class, after its labelled terminals have been swept.
 //
-// The one exception to that order is the terminal this very process runs in: a
-// parked run's evidence tab is a shell in the space, and "bermuda flow close"
-// typed there would otherwise end itself halfway and leave the entry behind. That
-// terminal is ended after everything else, the entry included.
+// The one exception to that order is the terminal this very process runs in, and
+// those it was started from (R36): a parked run's evidence tab is a shell in the
+// space, and "bermuda flow close" typed there would otherwise end itself halfway and
+// leave the entry behind. They are ended after everything else, the entry included.
 //
-// Ending it also ends whatever the caller still had to do, the removal of the
-// finished terminal included. A caller with anything left to do uses FdCloseSpace,
-// which hands that terminal back instead.
+// Ending them also ends whatever the caller still had to do, the removal of the
+// finished terminals included. A caller with anything left to do uses FdCloseSpace,
+// which hands them back instead.
 func (h *HC) WorkspaceClose(ctx context.Context, workspaceID string) error {
 	own, err := h.FdCloseSpace(ctx, workspaceID, nil)
-	if own != "" {
-		if err := h.KillOwned(ctx, own); err != nil {
-			return fmt.Errorf("close workspace %s: could not remove %s: %w", workspaceID, own, err)
+	for _, id := range strings.Fields(own) {
+		if err := h.KillOwned(ctx, id); err != nil {
+			return fmt.Errorf("close workspace %s: could not remove %s: %w", workspaceID, id, err)
 		}
 	}
 	return err
@@ -328,10 +329,11 @@ func (h *HC) WorkspaceClose(ctx context.Context, workspaceID string) error {
 // FdCloseSpace is WorkspaceClose for a caller that may itself be running in the
 // space, or may no longer own it.
 //
-// own is the id of the terminal this process runs in when that is one of the
-// space's (R33), "" otherwise. It is still up: everything else has been done, and
-// the caller ends it once nothing is left to do that must not be cut off. It is set
-// only when the close got that far, which includes a space with no entry.
+// own names the terminals of the space that this process runs in: its own (R33) and
+// those that one was started from (R36), which hc ends it with. Ids separated by a
+// space, innermost first, "" for none. They are still up: everything else has been
+// done, and the caller ends them once nothing is left to do that must not be cut off.
+// It is set only when the close got that far, which includes a space with no entry.
 //
 // mine, when given, is asked about the space's label before anything is touched
 // (R26). A space it turns down is somebody else's by now: it is left exactly as it
@@ -359,14 +361,19 @@ func (h *HC) FdCloseSpace(ctx context.Context, workspaceID string, mine func(lab
 	if err != nil {
 		return "", fmt.Errorf("close workspace %s: %w", workspaceID, err)
 	}
-	var failed []error
-	self := ""
-	for _, t := range terms {
-		if !t.Owned() {
-			continue
+	terms = slices.DeleteFunc(terms, func(t Terminal) bool { return !t.Owned() })
+	var lineage []string
+	if len(terms) > 0 {
+		// Not knowing which of them this process hangs on is no reason to guess.
+		if lineage, err = h.FeLineage(ctx); err != nil {
+			return "", fmt.Errorf("close workspace %s: %w", workspaceID, err)
 		}
-		if t.ID() == SelfID(NameHC) {
-			self = t.ID()
+	}
+	var failed []error
+	inside := map[string]bool{}
+	for _, t := range terms {
+		if slices.Contains(lineage, t.ID()) {
+			inside[t.ID()] = true
 			continue
 		}
 		if err := h.KillOwned(ctx, t.Address); err != nil && !errors.Is(err, ErrNotOwned) {
@@ -376,6 +383,7 @@ func (h *HC) FdCloseSpace(ctx context.Context, workspaceID string, mine func(lab
 	if len(failed) > 0 {
 		return "", fmt.Errorf("close workspace %s: could not remove %w", workspaceID, errors.Join(failed...))
 	}
+	self := strings.Join(slices.DeleteFunc(lineage, func(id string) bool { return !inside[id] }), " ")
 	found := false
 	_, err = h.fdDocUpdateFrom(ctx, SpacesDocName, read, func(current json.RawMessage) (any, error) {
 		found = false
