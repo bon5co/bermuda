@@ -41,6 +41,9 @@ type LaunchSpec struct {
 	// them; the hc backend turns them into labels.
 	RunID string
 	JobID string
+	// V4StateDir is the state directory the run is recorded in, "" for the default
+	// one. The hc backend shows the run under that store's board.
+	V4StateDir string
 	// Timeout bounds the whole launch: waiting for the shell, then for the
 	// agent to start. Zero means the caller's context alone.
 	Timeout time.Duration

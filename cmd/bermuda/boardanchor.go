@@ -45,9 +45,9 @@ var fbBoardTTY = func() io.Writer {
 
 // hrdBoardAnchor is called when "bermuda board" starts and the function it
 // returns when the board exits. Under the hc backend it labels the board's own
-// terminal bermuda.anchor=1 and bermuda.board=1 and reports a status on it, so
-// runs show up under it in herdr-app's sidebar (S3.3, R12), and takes all three
-// back when the board exits.
+// terminal bermuda.anchor=1, bermuda.board=1 and with the store it shows (R38), and
+// reports a status on it, so that store's runs show up under it in herdr-app's
+// sidebar (S3.3, R12), and takes all of it back when the board exits.
 //
 // Best effort, and silent: the board owns the screen, and an anchor is only
 // what makes runs easier to find. Under the TUI backend, or in a terminal hc
@@ -57,16 +57,16 @@ func hrdBoardAnchor() (release func()) {
 	if !ok {
 		return func() {}
 	}
-	return runAnchorTerminal(hc, os.Getenv("HC_TERMINAL_ID"))
+	return runAnchorTerminal(hc, os.Getenv("HC_TERMINAL_ID"), herdr.V4StoreOf(stateDir()))
 }
 
-// runAnchorTerminal labels one terminal as the anchor and the board, reports its
-// status, and returns the function that takes labels and status off again.
+// runAnchorTerminal labels one terminal as the anchor and the board of a store,
+// reports its status, and returns the function that takes labels and status off again.
 //
 // The labels are removed even when setting them was not seen to succeed: a call
 // that timed out may still have landed, and removing a label that is not there
-// is not an error. Only these two labels are touched, so anything else a person
-// put on the terminal stays.
+// is not an error. Only these labels are touched, so anything else a person put on
+// the terminal stays.
 //
 // The status is reported only once the labels are known to be on, and withdrawn
 // before they come off. A terminal with a status and no bermuda.board label is a
@@ -76,13 +76,13 @@ func hrdBoardAnchor() (release func()) {
 // board starts drawing and the second after it has stopped and restored the
 // screen. That also holds for SIGINT and SIGTERM, which the board's program
 // turns into an ordinary return.
-func runAnchorTerminal(hc *herdr.HC, terminal string) func() {
+func runAnchorTerminal(hc *herdr.HC, terminal string, shows herdr.V4Store) func() {
 	terminal = strings.TrimSpace(terminal)
 	if terminal == "" {
 		return func() {}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), runAnchorTimeout)
-	_, err := hc.SetLabels(ctx, terminal, map[string]string{herdr.LabelAnchor: "1", herdr.LabelBoard: "1"})
+	_, err := hc.SetLabels(ctx, terminal, map[string]string{herdr.LabelAnchor: "1", herdr.LabelBoard: "1", herdr.V4LabelStore: shows.ID})
 	cancel()
 	var tty io.Writer
 	if err == nil {
@@ -97,6 +97,6 @@ func runAnchorTerminal(hc *herdr.HC, terminal string) func() {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), runAnchorTimeout)
 		defer cancel()
-		_, _ = hc.RemoveLabels(ctx, terminal, herdr.LabelAnchor, herdr.LabelBoard)
+		_, _ = hc.RemoveLabels(ctx, terminal, herdr.LabelAnchor, herdr.LabelBoard, herdr.V4LabelStore)
 	}
 }

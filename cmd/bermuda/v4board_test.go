@@ -9,6 +9,7 @@ import (
 
 	"github.com/bon5co/bermuda/v4/internal/herdr/herdrtest"
 	"github.com/bon5co/bermuda/v4/internal/mention"
+	"github.com/bon5co/bermuda/v4/internal/statefs"
 	"github.com/bon5co/bermuda/v4/internal/store"
 )
 
@@ -24,13 +25,24 @@ const (
 	 {"id":"tb9","name":"","root":{"id":"r9","type":"row","children":[{"id":"b9","type":"block","content":{"terminal":"t9"}}]}}]}]},"version":13}`
 )
 
+// v4Own is a terminal of the board of the store the test points bermuda at. The
+// constants above carry no store, as a board from before the label did.
+func v4Own(term string) string { return v4Of(term, os.Getenv("BERMUDA_STATE_DIR")) }
+
+func v4Of(term, stateDir string) string {
+	return strings.ReplaceAll(term, `"bermuda.owned":"1"`, `"bermuda.owned":"1","bermuda.store":"`+statefs.V4StoreID(stateDir)+`"`)
+}
+
+// v4OwnName is what a board of that store is called.
+func v4OwnName() string { return "bermuda-board-" + statefs.V4StoreID(os.Getenv("BERMUDA_STATE_DIR")) }
+
 // v4Env is a caller in a terminal with no board open anywhere, over a fake core
 // that starts one as t9, and a fake herdr-app whose window is open or not.
 func v4Env(t *testing.T, terminal string, window bool) (hc, app *herdrtest.Fake) {
 	t.Helper()
 	hc = thrEnv(t, terminal)
 	hc.OnRPC("terminal.list", spcTermsReply())
-	hc.OnRPC("terminal.get", herdrtest.Result(v4BoardStarting), herdrtest.Result(v4BoardUp)).Contains(`"t9"`)
+	hc.OnRPC("terminal.get", herdrtest.Result(v4Own(v4BoardStarting)), herdrtest.Result(v4Own(v4BoardUp))).Contains(`"t9"`)
 	for _, id := range []string{"t1", "t3"} {
 		hc.OnRPC("terminal.get", herdrtest.Result(spcTermJSON(id, "live", "/w", nil))).Contains(`"` + id + `"`)
 	}
@@ -68,7 +80,7 @@ func TestV4BoardWithNoTTYOpensInATerminalOfItsOwn(t *testing.T) {
 	}
 	args := v4RunArgs(t, hc)
 	line := strings.Join(args, " ")
-	for _, want := range []string{"run --bg --outlive-parent --no-notify --name bermuda-board --cwd ", " -- env ", " BERMUDA_STATE_DIR=" + state + " "} {
+	for _, want := range []string{"run --bg --outlive-parent --no-notify --name " + v4OwnName() + " --cwd ", " --label bermuda.store=" + statefs.V4StoreID(state) + " -- env ", " BERMUDA_STATE_DIR=" + state + " "} {
 		if !strings.Contains(line, want) {
 			t.Errorf("hc %s\nis missing %q", line, want)
 		}
@@ -124,7 +136,7 @@ func TestV4BoardFromACallerInNoSpaceOpensHeadless(t *testing.T) {
 
 func TestV4BoardAlreadyOpenIsNamedNotOpenedAgain(t *testing.T) {
 	hc, _ := v4Env(t, "t1", true)
-	hc.OnRPC("terminal.list", spcTermsReply(strings.ReplaceAll(v4BoardUp, "t9", "t4"))).Contains("bermuda.anchor")
+	hc.OnRPC("terminal.list", spcTermsReply(strings.ReplaceAll(v4Own(v4BoardUp), "t9", "t4"))).Contains("bermuda.anchor")
 	out, err := captureStdout(t, v4BoardElsewhere)
 	if err != nil {
 		t.Fatal(err)
@@ -142,7 +154,7 @@ func TestV4BoardAlreadyOpenIsNamedNotOpenedAgain(t *testing.T) {
 func TestV4BoardBeingOpenedByAnotherIsNamed(t *testing.T) {
 	hc, _ := v4Env(t, "t1", false)
 	hc.OnCLI("run", herdrtest.CLIError("name_taken", "bermuda-board is taken"))
-	hc.OnRPC("terminal.get", herdrtest.Result(v4BoardStarting)).Contains(`"bermuda-board"`)
+	hc.OnRPC("terminal.get", herdrtest.Result(v4Own(v4BoardStarting))).Contains(`"` + v4OwnName() + `"`)
 	out, err := captureStdout(t, v4BoardElsewhere)
 	if err != nil {
 		t.Fatal(err)
@@ -168,9 +180,9 @@ func TestV4BoardLabelsLeftOnAShellAreNotAnOpenBoard(t *testing.T) {
 // must not be what keeps a board from opening ever again.
 func TestV4BoardOpensBesideAShellAnEarlierBoardLeft(t *testing.T) {
 	hc, _ := v4Env(t, "t1", false)
-	left := `{"address":"t4","name":"bermuda-board","state":"live","labels":{"bermuda.owned":"1","bermuda.anchor":"1","bermuda.board":"1"},"status":null}`
+	left := v4Own(`{"address":"t4","name":"bermuda-board","state":"live","labels":{"bermuda.owned":"1","bermuda.anchor":"1","bermuda.board":"1"},"status":null}`)
 	hc.OnRPC("terminal.list", spcTermsReply(left)).Contains("bermuda.anchor")
-	hc.OnRPC("terminal.get", herdrtest.Result(left)).Contains(`"bermuda-board"`)
+	hc.OnRPC("terminal.get", herdrtest.Result(left)).Contains(`"` + v4OwnName() + `"`)
 	hc.OnRPC("terminal.get", herdrtest.Result(left)).Contains(`"t4"`)
 	hc.OnCLI("run", herdrtest.CLIError("name_taken", "bermuda-board is taken"), herdrtest.Out(`{"address":"t9"}`))
 	out, err := captureStdout(t, v4BoardElsewhere)
@@ -178,7 +190,7 @@ func TestV4BoardOpensBesideAShellAnEarlierBoardLeft(t *testing.T) {
 		t.Fatal(err)
 	}
 	runs := hc.CLI("run")
-	if len(runs) != 2 || !strings.Contains(runs[1].Line(), "--name bermuda-board-2 ") {
+	if len(runs) != 2 || !strings.Contains(runs[1].Line(), "--name "+v4OwnName()+"-2 ") {
 		t.Errorf("hc run calls %v, want a second one under another name", runs)
 	}
 	if !strings.Contains(out, "opened the board in t9") {

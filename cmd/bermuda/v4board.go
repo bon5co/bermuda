@@ -29,7 +29,8 @@ func v4BoardElsewhere() error {
 	ctx, cancel := context.WithTimeout(context.Background(), v4OpenBoardFor)
 	defer cancel()
 
-	if addr, err := hc.V4BoardOpen(ctx); err != nil {
+	shows := herdr.V4StoreOf(stateDir())
+	if addr, err := hc.V4BoardOpen(ctx, shows); err != nil {
 		return fmt.Errorf("open the board: %w", err)
 	} else if addr != "" {
 		fmt.Printf("the board is already open in %s: %s\n", addr, v4Attach(addr))
@@ -42,7 +43,7 @@ func v4BoardElsewhere() error {
 	// The directory is only where the board's own shell-outs start, so one that
 	// cannot be read is left for hc to choose.
 	cwd, _ := os.Getwd()
-	b, err := hc.V4StartBoard(ctx, exe, cwd)
+	b, err := hc.V4StartBoard(ctx, shows, exe, cwd)
 	if err != nil {
 		return err
 	}
