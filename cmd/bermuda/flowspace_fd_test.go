@@ -176,7 +176,7 @@ func TestFDResumeStopsWhenItsSpaceCannotBeLookedUp(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "core is restarting") || !strings.Contains(err.Error(), fbSpaceID) {
 		t.Errorf("err = %v, want hc's reason and the space named", err)
 	}
-	if n := len(fake.RPC("doc.get")); n < 3 {
+	if n := len(fake.RPC("doc.get")); n < 2 { // R37: at least two looks, however slow they are
 		t.Errorf("asked %d times, want it tried again for a moment", n)
 	}
 	if n := len(fake.CLI("run")) + len(fake.RPC("doc.set")); n != 0 {
