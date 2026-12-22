@@ -540,6 +540,9 @@ func TestWorkspaceCloseRemovesOwnedTerminalsAndTheEntry(t *testing.T) {
 // A terminal that would not die leaves the entry in place, so the close can be
 // repeated; the others still get theirs.
 func TestWorkspaceCloseKeepsTheEntryWhenATerminalWillNotGo(t *testing.T) {
+	// The closer's own terminal is closed last (R15), so the terminal this test is
+	// run from must not be one of the fake ones.
+	t.Setenv("HC_TERMINAL_ID", "")
 	h, fake := fastHC(t)
 	lab := map[string]string{"bermuda.space": "hc:vs-flow", "bermuda.owned": "1"}
 	fake.OnRPC("terminal.list", spcTermList(spcTerm("t1", "live", lab), spcTerm("t2", "live", lab)))
