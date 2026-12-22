@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/lockfile"
+	"github.com/bon5co/bermuda/v4/internal/lockfile"
 )
 
 // The pair only recovers if each side watches the other one.

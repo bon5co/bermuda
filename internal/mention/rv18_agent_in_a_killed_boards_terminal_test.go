@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/bon5co/bermuda/v3/internal/herdr/herdrtest"
+	"github.com/bon5co/bermuda/v4/internal/herdr/herdrtest"
 )
 
 // The board's terminal is left out of the live agents (S2.5) so that nothing is typed

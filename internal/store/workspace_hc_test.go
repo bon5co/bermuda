@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/herdr"
+	"github.com/bon5co/bermuda/v4/internal/herdr"
 )
 
 // The two backends share one store, so a sweep for one must not read the other's

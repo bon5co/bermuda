@@ -39,8 +39,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/filecache"
-	"github.com/bon5co/bermuda/v3/internal/statefs"
+	"github.com/bon5co/bermuda/v4/internal/filecache"
+	"github.com/bon5co/bermuda/v4/internal/statefs"
 )
 
 // Ext is the extension a checklist page carries. Markdown, because the page is

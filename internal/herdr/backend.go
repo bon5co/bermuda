@@ -16,7 +16,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/herdrcli"
+	"github.com/bon5co/bermuda/v4/internal/herdrcli"
 )
 
 // Backend names, as Name reports them and BERMUDA_HERDR spells them.

@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/statefs"
+	"github.com/bon5co/bermuda/v4/internal/statefs"
 )
 
 // Lock is a held single-instance lock.
@@ -129,6 +129,25 @@ const (
 	lockAttempts   = 4
 	lockRetryDelay = 25 * time.Millisecond
 )
+
+// V4Held is Held for somebody who only wants to know and has to leave things as they
+// are. It makes neither the lock file nor its directory, and it works where nothing can
+// be written. With no lock file nobody holds it.
+func V4Held(path string) bool {
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		f, err = os.Open(path) // Enough for the lock on most filesystems, not on all.
+	}
+	if err != nil {
+		return !errors.Is(err, os.ErrNotExist)
+	}
+	defer f.Close()
+	if err := lockFileNB(f); err != nil {
+		return errors.Is(err, errWouldBlock)
+	}
+	_ = unlockFile(f)
+	return false
+}
 
 // Held reports whether some other process currently holds the lock.
 //

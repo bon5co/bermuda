@@ -16,8 +16,8 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/mention"
-	"github.com/bon5co/bermuda/v3/internal/store"
+	"github.com/bon5co/bermuda/v4/internal/mention"
+	"github.com/bon5co/bermuda/v4/internal/store"
 )
 
 // The thread's command line.
@@ -178,7 +178,7 @@ func claimsAreGlobal(flagged, why string) {
 func threadList(argv []string) error {
 	fs := flag.NewFlagSet("thread list", flag.ExitOnError)
 	asJSON := fs.Bool("json", false, "emit JSON")
-	closed := fs.Bool("closed", false, "list the threads of workspaces that have gone instead")
+	closed := fs.Bool("closed", false, "list the threads of spaces that have gone instead")
 	if err := fs.Parse(argv); err != nil {
 		return err
 	}

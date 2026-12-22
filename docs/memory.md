@@ -182,6 +182,12 @@ Bermuda finds a Python itself, in this order:
    normal case, and needs nothing installed but `uv`);
 3. a `python3` that can already `import chromadb`.
 
+The first `memory index` or `memory search` on a machine downloads Chroma's packages
+and the embedding model, about 900 MB on disk. It took 14 seconds on a fast
+connection, and later ones start in about a second. Bermuda asks `uv` for
+`tokenizers` below 1.0, because Chroma up to 1.5.9 calls functions that
+`tokenizers` 1.0.0 removed. A Python of your own needs the same bound.
+
 Embeddings are Chroma's default: `all-MiniLM-L6-v2`, ONNX, on the CPU, cached
 under `~/.cache/chroma` on first use. Inference uses one intra-op and one
 inter-op ONNX thread, sequential execution and no thread spinning, for both

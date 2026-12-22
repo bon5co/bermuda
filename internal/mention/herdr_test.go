@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/bon5co/bermuda/v3/internal/herdrcli"
+	"github.com/bon5co/bermuda/v4/internal/herdrcli"
 )
 
 // fakeHerdr writes a herdr stand-in that answers `agent list` with the given

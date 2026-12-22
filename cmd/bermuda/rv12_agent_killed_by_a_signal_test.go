@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/bon5co/bermuda/v3/internal/herdr/herdrtest"
-	"github.com/bon5co/bermuda/v3/internal/store"
+	"github.com/bon5co/bermuda/v4/internal/herdr/herdrtest"
+	"github.com/bon5co/bermuda/v4/internal/store"
 )
 
 // R21: "Reconcile ends a finished terminal's run as done only when the program

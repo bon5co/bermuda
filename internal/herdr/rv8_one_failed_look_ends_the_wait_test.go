@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/herdr/herdrtest"
-	"github.com/bon5co/bermuda/v3/internal/herdrcli"
+	"github.com/bon5co/bermuda/v4/internal/herdr/herdrtest"
+	"github.com/bon5co/bermuda/v4/internal/herdrcli"
 )
 
 // RV8: S3.5: after the send, "wait until turn > T and status in {idle, done,

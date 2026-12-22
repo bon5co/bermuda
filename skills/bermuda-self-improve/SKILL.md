@@ -47,7 +47,7 @@ LESSON
 ```
 
 The example is fictional; record your own measured event. IMPROVE is the
-second board tab, after A.LOG, with one newest-first Markdown card per entry.
+third board tab, after A.LOG and CHK.L, with one newest-first Markdown card per entry.
 A.LOG remains a separate feed of summaries limited to 50 words.
 
 ## Reuse and correct

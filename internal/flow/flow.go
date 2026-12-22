@@ -24,8 +24,8 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/bon5co/bermuda/v3/internal/statefs"
-	"github.com/bon5co/bermuda/v3/internal/store"
+	"github.com/bon5co/bermuda/v4/internal/statefs"
+	"github.com/bon5co/bermuda/v4/internal/store"
 )
 
 // Ext is the extension a flow file carries. Only one is accepted: two spellings

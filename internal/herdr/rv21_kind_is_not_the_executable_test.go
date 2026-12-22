@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bon5co/bermuda/v3/internal/herdr/herdrtest"
+	"github.com/bon5co/bermuda/v4/internal/herdr/herdrtest"
 )
 
 // S3.1: "agent argv is exactly what `agent start` would run". A kind is herdr's name

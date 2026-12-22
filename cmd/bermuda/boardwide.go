@@ -5,7 +5,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/herdrcli"
+	"github.com/bon5co/bermuda/v4/internal/herdrcli"
 )
 
 // boardWideCmd opens the board as a full-width horizontal split.
@@ -18,6 +18,9 @@ import (
 // decides: given a workspace alone Herdr refuses the split outright, so a shell
 // with no pane of its own gets the board in a tab rather than nothing.
 func boardWideCmd(argv []string) error {
+	if err := v4TUIOnly("board-wide"); err != nil {
+		return err
+	}
 	h := herdrcli.New()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

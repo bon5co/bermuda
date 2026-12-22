@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/store"
+	"github.com/bon5co/bermuda/v4/internal/store"
 )
 
 // The daemon must revisit parked runs while it is up, not only as it starts.

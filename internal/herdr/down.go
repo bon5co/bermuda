@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/herdrcli"
+	"github.com/bon5co/bermuda/v4/internal/herdrcli"
 )
 
 // Down is the Backend for a machine where selection failed: every call returns

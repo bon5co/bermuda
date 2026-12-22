@@ -9,8 +9,8 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/bon5co/bermuda/v3/internal/index"
-	"github.com/bon5co/bermuda/v3/internal/memory"
+	"github.com/bon5co/bermuda/v4/internal/index"
+	"github.com/bon5co/bermuda/v4/internal/memory"
 )
 
 // The MEMORY tab is the one pane with no rows, so the assertions here are on

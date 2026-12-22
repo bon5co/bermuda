@@ -11,12 +11,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/herdr"
-	"github.com/bon5co/bermuda/v3/internal/index"
-	"github.com/bon5co/bermuda/v3/internal/lockfile"
-	"github.com/bon5co/bermuda/v3/internal/runner"
-	"github.com/bon5co/bermuda/v3/internal/sched"
-	"github.com/bon5co/bermuda/v3/internal/store"
+	"github.com/bon5co/bermuda/v4/internal/herdr"
+	"github.com/bon5co/bermuda/v4/internal/index"
+	"github.com/bon5co/bermuda/v4/internal/lockfile"
+	"github.com/bon5co/bermuda/v4/internal/runner"
+	"github.com/bon5co/bermuda/v4/internal/sched"
+	"github.com/bon5co/bermuda/v4/internal/store"
 )
 
 // daemonOpts is what `bermuda daemon` accepts.
@@ -423,11 +423,11 @@ func (d *daemon) thrSyncHCThreads(ctx context.Context, src thrSpaceSource) {
 		return
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "bermuda: retire closed workspaces:", err)
+		fmt.Fprintln(os.Stderr, "bermuda: retire closed spaces:", err)
 		return
 	}
 	for _, id := range closed {
-		fmt.Printf("bermuda: workspace gone, thread %s closed — `bermuda thread log "+
+		fmt.Printf("bermuda: space gone, thread %s closed — `bermuda thread log "+
 			"--thread %s` still reads it\n", id, id)
 	}
 }

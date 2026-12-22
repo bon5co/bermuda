@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/index"
-	"github.com/bon5co/bermuda/v3/internal/store"
+	"github.com/bon5co/bermuda/v4/internal/index"
+	"github.com/bon5co/bermuda/v4/internal/store"
 )
 
 // The most common outcome by far, and the one a person reads at a glance: the

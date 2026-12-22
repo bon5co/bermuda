@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/flow"
-	"github.com/bon5co/bermuda/v3/internal/store"
+	"github.com/bon5co/bermuda/v4/internal/flow"
+	"github.com/bon5co/bermuda/v4/internal/store"
 )
 
 // What the board's FLOWS tab does, kept here in the command layer where flows

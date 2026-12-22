@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/herdrcli"
+	"github.com/bon5co/bermuda/v4/internal/herdrcli"
 )
 
 // herdr rejects agent names that are not 1-32 chars of lowercase letters,

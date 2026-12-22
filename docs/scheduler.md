@@ -3,18 +3,19 @@
 The daemon evaluates schedules on a short tick and launches whatever is due.
 
 ```bash
-bermuda daemon --tick 5s --concurrency 4   # foreground
-bermuda daemon --detach                    # background, used by the plugin hook
+bermuda ensure                             # start it if it is not running, then return
+bermuda daemon --tick 5s --concurrency 4   # run it in the foreground
+bermuda daemon --detach                    # start it in the background and return
 ```
 
-It is hosted by the plugin's startup hook, which fires again on live handoff,
-so the daemon takes an advisory file lock: **only one ever runs**. A second
+The daemon takes an advisory file lock, so **only one ever runs** per store. A second
 start prints the holder's PID and exits cleanly. The lock is held by the kernel
 and released on exit or crash, so a killed daemon cannot wedge it.
 
-Because the runner *is* Herdr, a scheduler that lives with the Herdr server
-loses nothing: with no server there is nothing to run jobs on. Fires missed
-while it was down are resolved by each job's `--catchup` policy on next start.
+Closing the Herdr app's window changes nothing: herdr-core runs the terminals, and
+the scheduler starts agents through it with or without a window. The one thing that
+stops everything is the machine going down. Fires missed while nothing was running
+are resolved by each job's `--catchup` policy on next start.
 
 Overlap is skipped by default: a job whose run outlasts its interval will not
 stack up a second agent. Catchup replay is bounded so long downtime cannot
@@ -33,12 +34,17 @@ bermuda start    # undoes it
 ```
 
 The stop is written down because it has to outlive everything that would undo
-it: the daemon and the sentinel revive each other within five seconds, the
-plugin hook starts them on every Herdr start, and the board starts them on its
-refresh tick. Only `bermuda start` clears it.
+it: the daemon and the sentinel revive each other within five seconds, and the
+board and `bermuda ensure` start them too. Only `bermuda start` clears it.
 
-The board watches its own binary and re-execs when it changes, so a pane left
-open always shows the current build.
+### After an upgrade
+
+The board watches its own binary and re-execs when it changes, so a board left
+open always shows the current build. The scheduler does not. `bermuda ensure`
+compares the build it is running with the one on disk and replaces it, once no run
+is in flight. It only does that for a scheduler started from the same path; one
+started from another copy of the binary is left alone, and `bermuda stop` followed
+by `bermuda start` moves it over.
 
 ## Keeping the scheduler alive
 
@@ -53,40 +59,33 @@ deliberately tiny: it opens no database and evaluates no schedules, so the bugs
 that could take down the scheduler are absent from the process whose job is to
 restart it.
 
-Three independent triggers start them, and all of them are no-ops when the pair
-is already up, because the locks decide:
+Three things start them, and all of them are no-ops when the pair is already up,
+because the locks decide:
 
-1. the plugin startup hook, on every Herdr start and live handoff
-2. the board, on its refresh tick
+1. `bermuda ensure` or `bermuda start`
+2. an open board, on its refresh tick
 3. either process, watching the other every 5s
 
-This is deliberately self-contained: no unit files, no system supervisor,
-nothing to install beyond the binary. The case a system supervisor would add —
-nothing running at all — is covered by the startup hook, and is not really a
-gap: Bermuda runs jobs *inside* Herdr, so with no Herdr there is nothing for a
-scheduler to do.
+There are no unit files and no system supervisor, which leaves one case uncovered:
+after a reboot nothing is running and nothing starts it. Run `bermuda ensure`, open
+a board, or have your system run `bermuda ensure` at login.
 
 The board header shows **scheduler stopped** whenever no daemon holds the lock.
 
-## Herdr integration
+## What it does in the Herdr app
 
-Bermuda confines itself to what it creates. It never changes Herdr's default
-behaviour, its settings, or any pane it did not open:
+Bermuda confines itself to what it creates. It changes no setting of the app, no
+layout, and no terminal it did not start:
 
-- runs live in their own `Bermuda` workspace, one tab per run — the one Bermuda
-  created and recorded in `~/.bermuda/workspace.json`, never a space of yours
-  that happens to carry the name. If the id is gone, or herdr has handed it to
-  somebody else since (ids are reused across restarts), Bermuda makes a new
-  space rather than moving into whatever is there now
-- run panes are labelled (`display_agent`, `title`, and tokens carrying the job
-  and run ids) so a run is identifiable rather than showing as a bare `claude`
-- nothing else in Herdr is touched: no status vocabulary is redefined, no agent
-  view is registered, no other pane is modified
-
-Herdr does have an agent-view API that can filter the agents list, but it keeps
-a *single* view rather than a set of tabs — setting one replaces the whole list
-and hides every agent that is not a Bermuda run. That is too invasive for a
-scheduler to do, so Bermuda does not use it.
+- each run is one herdr-core terminal, started in the background. It opens no tab
+  and takes no focus. With [a board open](board.md#in-the-herdr-apps-sidebar) it is
+  listed under the board
+- the terminal carries labels saying what it is: `bermuda.run`, `bermuda.job`,
+  `bermuda.agent`, a title and a state. `hc get <terminal>` prints them
+- Bermuda ends a terminal only if it carries `bermuda.run` or `bermuda.owned`, the
+  marks it puts on what it started
+- the spaces it makes for runs and [flows](flows.md#a-run-gets-its-own-space-and-the-steps-share-its-thread)
+  are records it keeps in herdr-core, not spaces in your window
 
 ---
 

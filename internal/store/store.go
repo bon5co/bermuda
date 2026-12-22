@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/statefs"
+	"github.com/bon5co/bermuda/v4/internal/statefs"
 	"modernc.org/sqlite" // pure-Go driver: no cgo, so nix builds stay simple
 )
 
@@ -67,6 +67,8 @@ type Store struct {
 	db *sql.DB
 	// TagsNormalized counts the rows the tag backfill rewrote on open.
 	TagsNormalized int
+	// V4Old is true for a store V4OpenRead found in an older shape and left in it.
+	V4Old bool
 	// forumFTS records whether this driver build has FTS5, which decides
 	// whether forum search ranks matches or falls back to LIKE.
 	forumFTS bool

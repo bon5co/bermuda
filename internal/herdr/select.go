@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/herdrcli"
+	"github.com/bon5co/bermuda/v4/internal/herdrcli"
 )
 
 // EnvBackend pins the backend: "tui" or "hc".
@@ -60,30 +60,8 @@ func Select() (Selection, error) {
 
 // SelectContext is Select under a caller's context, which bounds the probes.
 func SelectContext(ctx context.Context) (Selection, error) {
-	// Exactly "tui" or "hc", read as written: "HC", "Tui" and " hc" are errors, not
-	// near misses. Only the empty string counts as unset.
-	if v := os.Getenv(EnvBackend); v != "" {
-		switch v {
-		case NameTUI:
-			return newSelection(NameTUI, EnvBackend+"=tui"), nil
-		case NameHC:
-			return newSelection(NameHC, EnvBackend+"=hc"), nil
-		default:
-			return Selection{}, fmt.Errorf("%s=%q is not a backend: allowed values are %q and %q",
-				EnvBackend, v, NameTUI, NameHC)
-		}
-	}
-	if getenv("HERDR_BIN_PATH") != "" {
-		return newSelection(NameTUI, "HERDR_BIN_PATH is set"), nil
-	}
-	if getenv("HC_TERMINAL_ID") != "" {
-		return newSelection(NameHC, "HC_TERMINAL_ID is set"), nil
-	}
-	if getenv("HERDR_PANE_ID") != "" {
-		return newSelection(NameTUI, "HERDR_PANE_ID is set"), nil
-	}
-	if getenv("HERDR_SOCKET_PATH") != "" {
-		return newSelection(NameTUI, "HERDR_SOCKET_PATH is set"), nil
+	if sel, ok, err := SelectEnv(); ok || err != nil {
+		return sel, err
 	}
 	if probe(ctx, herdrcli.New().Bin, "workspace", "list") {
 		return newSelection(NameTUI, "herdr workspace list answered"), nil
@@ -92,6 +70,38 @@ func SelectContext(ctx context.Context) (Selection, error) {
 		return newSelection(NameHC, "hc server status answered"), nil
 	}
 	return Selection{}, ErrNoHerdr
+}
+
+// SelectEnv is the half of Select that only reads the environment, steps 1 to 4.
+// ok is false when none of them decides. It runs nothing, which matters to a
+// caller that must not start anything: hc starts its core to answer a probe.
+func SelectEnv() (sel Selection, ok bool, err error) {
+	// Exactly "tui" or "hc", read as written: "HC", "Tui" and " hc" are errors, not
+	// near misses. Only the empty string counts as unset.
+	if v := os.Getenv(EnvBackend); v != "" {
+		switch v {
+		case NameTUI:
+			return newSelection(NameTUI, EnvBackend+"=tui"), true, nil
+		case NameHC:
+			return newSelection(NameHC, EnvBackend+"=hc"), true, nil
+		default:
+			return Selection{}, false, fmt.Errorf("%s=%q is not a backend: allowed values are %q and %q",
+				EnvBackend, v, NameTUI, NameHC)
+		}
+	}
+	if getenv("HERDR_BIN_PATH") != "" {
+		return newSelection(NameTUI, "HERDR_BIN_PATH is set"), true, nil
+	}
+	if getenv("HC_TERMINAL_ID") != "" {
+		return newSelection(NameHC, "HC_TERMINAL_ID is set"), true, nil
+	}
+	if getenv("HERDR_PANE_ID") != "" {
+		return newSelection(NameTUI, "HERDR_PANE_ID is set"), true, nil
+	}
+	if getenv("HERDR_SOCKET_PATH") != "" {
+		return newSelection(NameTUI, "HERDR_SOCKET_PATH is set"), true, nil
+	}
+	return Selection{}, false, nil
 }
 
 // newSelection builds the backend for a chosen name. The TUI backend is the

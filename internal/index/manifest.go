@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/statefs"
+	"github.com/bon5co/bermuda/v4/internal/statefs"
 	_ "modernc.org/sqlite" // pure-Go driver: no cgo, so nix builds stay simple
 )
 

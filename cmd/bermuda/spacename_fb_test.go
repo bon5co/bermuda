@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bon5co/bermuda/v3/internal/herdr"
-	"github.com/bon5co/bermuda/v3/internal/herdr/herdrtest"
-	"github.com/bon5co/bermuda/v3/internal/store"
+	"github.com/bon5co/bermuda/v4/internal/herdr"
+	"github.com/bon5co/bermuda/v4/internal/herdr/herdrtest"
+	"github.com/bon5co/bermuda/v4/internal/store"
 )
 
 // R14 at the command layer: the thread of a space nobody named is called what

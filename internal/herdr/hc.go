@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/bon5co/bermuda/v3/internal/herdrcli"
+	"github.com/bon5co/bermuda/v4/internal/herdrcli"
 )
 
 // The Backend methods that two slices both have a half of are defined here and

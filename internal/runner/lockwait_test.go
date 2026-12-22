@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/lockfile"
+	"github.com/bon5co/bermuda/v4/internal/lockfile"
 )
 
 // acquireWithin is what keeps two processes from creating two workspaces on a

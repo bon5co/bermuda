@@ -3,7 +3,7 @@ package runner
 import (
 	"strings"
 
-	"github.com/bon5co/bermuda/v3/internal/store"
+	"github.com/bon5co/bermuda/v4/internal/store"
 )
 
 // FromStore converts a stored job into a runnable job.

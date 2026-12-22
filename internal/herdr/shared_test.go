@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bon5co/bermuda/v3/internal/herdrcli"
+	"github.com/bon5co/bermuda/v4/internal/herdrcli"
 )
 
 func TestSharedReusesTheSelectionWhileTheEnvironmentHolds(t *testing.T) {

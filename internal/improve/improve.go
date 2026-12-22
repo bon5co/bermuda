@@ -5,8 +5,8 @@ package improve
 import (
 	"path/filepath"
 
-	"github.com/bon5co/bermuda/v3/internal/alog"
-	"github.com/bon5co/bermuda/v3/internal/filecache"
+	"github.com/bon5co/bermuda/v4/internal/alog"
+	"github.com/bon5co/bermuda/v4/internal/filecache"
 )
 
 const (

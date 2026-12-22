@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/statefs"
+	"github.com/bon5co/bermuda/v4/internal/statefs"
 )
 
 //go:embed helper.py
@@ -32,6 +32,14 @@ var ErrNoPython = errors.New("no python with chromadb")
 // survived point releases and its API has not survived majors. $BERMUDA_CHROMA
 // overrides it for anyone who needs a specific build.
 const chromaSpec = "chromadb>=1.0,<2"
+
+// v4TokenizersSpec bounds the tokenizer Chroma's local embedding runs on.
+//
+// The lower bound is chromadb's own. The upper one is missing upstream: every
+// chromadb 1.x up to 1.5.9 calls Tokenizer.enable_truncation, enable_padding and
+// encode, and tokenizers 1.0.0 removed all three
+// (https://github.com/chroma-core/chroma/issues/8097). 0.23.3 still has them.
+const v4TokenizersSpec = "tokenizers>=0.13.2,<1"
 
 // Timeouts. Every call to another process gets a ceiling, because a helper
 // that hangs on a model download must not hang the daemon that called it.
@@ -74,7 +82,7 @@ func findPython(ctx context.Context) (python, error) {
 			// a resolver that leaves them out produces an install that only
 			// fails once there is something to embed.
 			argv: []string{uv, "run", "--no-project", "--quiet",
-				"--with", spec, "--with", "onnxruntime", "--with", "tokenizers",
+				"--with", spec, "--with", "onnxruntime", "--with", v4TokenizersSpec,
 				"python"},
 			how: "uv (" + spec + ")",
 		}, nil

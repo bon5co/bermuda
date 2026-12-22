@@ -7,8 +7,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/bon5co/bermuda/v3/internal/memory"
-	"github.com/bon5co/bermuda/v3/internal/statefs"
+	"github.com/bon5co/bermuda/v4/internal/memory"
+	"github.com/bon5co/bermuda/v4/internal/statefs"
 )
 
 // The memory layer: curated facts as Markdown notes in an Obsidian vault.

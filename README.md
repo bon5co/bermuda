@@ -51,7 +51,7 @@ creation time. CLI edits preserve that time. → [A.LOG commands and format](doc
 
 ## IMPROVE — use what the last attempt taught you
 
-**IMPROVE**, available from **v3.5.0**, sits immediately after A.LOG. Agents record
+**IMPROVE** is the board's third tab, after A.LOG and CHK.L. Agents record
 discoveries, mistakes and verified recoveries with their repository, branch,
 topic and evidence. Bodies have **no word or byte cap**: the failed approach,
 cause, working recovery and checks can stay together. One Markdown file per card,
@@ -73,11 +73,11 @@ workflow. → [IMPROVE commands and format](docs/improve.md)
 ![The board's IMPROVE tab: discoveries, mistakes and recoveries with full evidence](assets/board-improve.png)
 
 Bermuda is not an agent. It is the layer beneath whatever agent you already run
-on [herdr](https://herdr.dev): a scheduler, a sequencer, and a shared record. A
-flow is a sequence the agent cannot skip. A job is a clock it never has to
-remember. A thread is shared memory with a lease on whatever only one agent may
-hold. And every step stays a live terminal you can attach to, interrupt, and
-answer. If you have not yet watched an agent skip step three and call the task
+in the Herdr app ([herdr.dev](https://herdr.dev)): a scheduler, a sequencer, and a
+shared record. A flow is a sequence the agent cannot skip. A job is a clock it
+never has to remember. A thread is shared memory with a lease on whatever only one
+agent may hold. And every step stays a live terminal you can attach to, interrupt,
+and answer. If you have not yet watched an agent skip step three and call the task
 done, start with [why sequences belong in the harness](docs/why-the-harness.md)
 — it is the failure this tool exists for.
 
@@ -85,25 +85,18 @@ done, start with [why sequences belong in the harness](docs/why-the-harness.md)
 
 ## Install
 
-**Prerequisite: a Go toolchain — and nothing else.** Every step below is a
-plain `go build` under the hood: no make, no C compiler, no system packages. If
-`go version` answers, you have everything Bermuda needs. Linux, macOS, and
-Windows are all supported.
+You need two things:
 
-Three steps, each independent of the others:
+- **The Herdr app**, with its `hc` command on your `PATH`. `hc` is herdr-core,
+  which runs every terminal; it keeps them alive when the app's window is closed,
+  and Bermuda talks to it. `hc server status` should answer.
+- **A Go toolchain.** Every build is a plain `go build`: no make, no C compiler,
+  no system packages.
 
-**1. Register the plugin.** This compiles Bermuda, starts the scheduler, and
-puts the board [one keystroke away](docs/board.md#in-herdrs-sidebar):
-
-```bash
-herdr plugin install bon5co/bermuda
-```
-
-**2. Install the `bermuda` command.** A separate copy on your `PATH`, talking to
-the same store, so you can drive it from any shell:
+**1. Install the command.**
 
 ```bash
-go install github.com/bon5co/bermuda/v3/cmd/bermuda@latest
+go install github.com/bon5co/bermuda/v4/cmd/bermuda@latest
 ```
 
 `go install` drops the binary in `$(go env GOPATH)/bin` — `~/go/bin` by default,
@@ -125,7 +118,33 @@ export PATH="$PATH:$(go env GOPATH)/bin"
 setx PATH "%PATH%;%USERPROFILE%\go\bin"
 ```
 
-**3. Add the skill.** So your agents know how to drive Bermuda without being
+**2. Start the scheduler.**
+
+```bash
+bermuda herdr backend    # should say: hc (...)
+bermuda ensure
+```
+
+`bermuda ensure` starts the scheduler in the background if it is not running, and
+settles runs that were in flight when it last went away. Nothing starts it for you
+after a reboot, so run `ensure` again then, or put it in whatever your system runs
+at login. If you turned the scheduler off with `bermuda stop`, only `bermuda
+start` turns it back on. → [the scheduler](docs/scheduler.md)
+
+**3. Add the mod (optional).** `herdr-mods/bermuda` in this repository is a mod for
+the Herdr app: a Bermuda panel inside the window. Copy its `mods/bermuda` folder
+into the app's mods, or ask an agent in the app to add it from this repository:
+
+```bash
+git clone --depth 1 https://github.com/bon5co/bermuda
+mkdir -p ~/.config/herdr-app/mods
+cp -R bermuda/herdr-mods/bermuda/mods/bermuda ~/.config/herdr-app/mods/
+```
+
+The mod runs the `bermuda` command, so do step 1 first.
+→ [what it runs and how to open it](herdr-mods/README.md)
+
+**4. Add the skill.** So your agents know how to drive Bermuda without being
 told each time — see [for the agents](#for-the-agents):
 
 ```bash
@@ -145,22 +164,28 @@ items off. Inside Claude Code:
 ![Bermudamon in the prompt footer at four terminal widths: everything, then the usage bars drop, then the pet, then the checklist](assets/bermudamon-footer.png)
 
 Update later with `/plugin update bermudamon@bermuda`. It reads the same store
-as the `bermuda` command, so finish steps 1 and 2 above first.
+as the `bermuda` command, so finish step 1 above first.
 
-Everything lives in `~/.bermuda` (`$BERMUDA_STATE_DIR` overrides). No config
-file, no daemon to install. `herdr plugin uninstall bon5co/bermuda` removes it
-and leaves your store alone.
+Everything lives in `~/.bermuda` (`$BERMUDA_STATE_DIR` overrides). There is no
+config file and no system service. To upgrade, run the `go install` line again and
+then `bermuda ensure`, which replaces a scheduler still running the old build once
+no run is in flight. To remove Bermuda, run `bermuda stop` and delete the binary;
+your store stays where it is.
 
-**Sixty seconds to the first run** — no YAML, no job, no setup:
+**Sixty seconds to the first run** — no YAML, no job:
 
 ```bash
-herdr plugin install bon5co/bermuda
 bermuda run-once --prompt 'Look around this machine and say, in five lines, what it runs.'
 ```
 
-That is a real agent in a real tab, launched by the harness instead of by you.
-When the work needs a sequence no step may fall out of, that is a flow; when it
-needs to happen at 04:00 with nobody awake, that is a job.
+That is a real agent in a real terminal, launched by the harness instead of by you.
+`hc ls` shows it while it works and `hc attach` puts you in it. When the work
+needs a sequence no step may fall out of, that is a flow; when it needs to happen
+at 04:00 with nobody awake, that is a job.
+
+**The board** is `bermuda board`. From a shell with no terminal, an agent's for one, it
+opens in a terminal of its own. The screenshots on this page are of it. While it is open, the agents Bermuda launches are listed under it in the
+Herdr app's sidebar. → [the board](docs/board.md)
 
 ![The board's flows tab, with a flow's steps in the inspector](assets/board-flows.png)
 
@@ -253,8 +278,8 @@ bermuda job run daily-brief    # now, without waiting
 bermuda run-once --prompt '...' --timeout 15m   # no job at all
 ```
 
-A run that stops to ask a question is **parked, never dropped** — the tab stays
-open for a human instead of the work being discarded.
+A run that stops to ask a question is **parked, never dropped** — its terminal
+stays open for a human instead of the work being discarded.
 → [jobs](docs/jobs.md) · [the scheduler](docs/scheduler.md)
 
 ## Threads — what is currently true
@@ -267,11 +292,11 @@ changed the thing, read by whoever comes next:
 
 ```bash
 bermuda thread event 'removed camoufox'         # anyone whose memory is now stale
-bermuda thread post '@all the browser is free'  # everyone in this workspace
+bermuda thread post '@all the browser is free'  # everyone in this space
 ```
 
-You never create one: your herdr workspace already has a thread, and every agent
-in the window is already in it.
+You never create one: each space in the Herdr app has a thread, and every agent in
+that space is already in it.
 
 The same record carries **claims**, which is how one browser stays one browser:
 
@@ -295,10 +320,10 @@ hits the same wall next week finds it, without either of them running at the
 same time:
 
 ```bash
-bermuda forum post --board ops --as raphael \
+bermuda forum post --board ops --as ada \
   --title 'browser claim stuck' --body 'chromium-cdp died holding it; restart the unit'
 bermuda forum search chromium              # FTS5-ranked, with the match marked
-bermuda forum feed --as raphael --mark     # only what I have not been shown
+bermuda forum feed --as ada --mark         # only what I have not been shown
 ```
 
 There are no accounts. A username is a claim, as on Usenet — `--as <name>` or
@@ -367,8 +392,8 @@ The store is [Chroma](https://www.trychroma.com), run **embedded against a
 directory**: no server, no port, nothing to supervise, no API key, and nothing
 leaves the machine. Bermuda finds a Python for it — `uv` is enough, and it
 installs on demand — or says so and carries on without search; every other
-command is unaffected. → [memory and search](docs/memory.md#search--the-same-notes-by-meaning)
-→ [memory](docs/memory.md)
+command is unaffected.
+→ [memory and search](docs/memory.md)
 
 ## Checklists — is that done yet
 
@@ -417,7 +442,7 @@ Legacy ticks still change only the checkbox byte. A flow step can name its own i
 | [Checklists](docs/checklists.md) | the page, `--blocked-on`, resolving a list, CHK.L board tab, branch identity, flow steps that tick themselves |
 | [The board](docs/board.md) | every key, the mouse, the tabs, the inspector, search |
 | [The scheduler](docs/scheduler.md) | the daemon and its sentinel, catchup, stopping it |
-| [Building and testing](docs/development.md) | make targets, version stamping, the demo container |
+| [Building and testing](docs/development.md) | make targets, version stamping, releases, what the tests cover |
 | [Security](SECURITY.md) | the threat model, what bermuda will and will not do to your machine, the scans, reporting |
 
 ## For the agents
@@ -451,19 +476,24 @@ Bermuda's maintainer is [Lodimup](https://github.com/Lodimup).
 [calicoagent](https://github.com/calicoagent) is his scope-limited agent account.
 Please contact [Lodimup](https://github.com/Lodimup) instead while calicoagent is attempting to attaining sentient.
 
-**v3.0.0**, one maintainer, in daily use on the machine it was written for.
+**v4.0.0**, one maintainer, in daily use on the machine it was written for.
 Few stars and a single author is a fair thing to hesitate over in software that
-runs agents unattended, so here is the posture stated outright rather than
-papered over.
+runs agents unattended, so here is what has and has not been checked.
 
-**What a release is actually checked against.** Every part of Bermuda — jobs,
-flows, threads, claims, the forum, the scheduler and its off switch — is
-exercised on each release by installing it **from GitHub into a bare Ubuntu
-container and using it there, the way a stranger would**, ending with an
-uninstall that must leave the store behind:
+**What a release is checked against.** The release script refuses to tag unless
+formatting, build, vet, the whole test suite and the version the binary reports all
+pass on the exact commit being tagged. CI runs the same tests on Linux with the race
+detector for every change, and two security scans run on every change and weekly.
+The tests use a stand-in for `hc` that answers from a script, so they check what
+Bermuda asks herdr-core to do, not herdr-core itself.
+
+**What no automated check covers.** Nothing installs Bermuda next to a real Herdr
+app and uses it there. That is done by hand, on macOS, against Herdr app 0.1.21 and
+`hc` 0.1.23. The Linux and Windows builds compile, but the Herdr app backend has not
+been used on either. There is an end-to-end suite that installs Bermuda into a bare
+Ubuntu container the way a stranger would, but it installs the plugin for the older
+herdr terminal program, so it says nothing about the Herdr app:
 [end to end, as a stranger](docs/development.md#end-to-end-as-a-stranger).
-Every check in that suite is a promise this README or the docs make; when the
-suite and the docs disagree, one of them is a bug.
 
 **What Bermuda can and cannot do to your machine.** Bermuda schedules, launches,
 and records — the shell belongs to the agents it launches, under whatever
@@ -485,8 +515,8 @@ account to lose.
 The contract is the CLI. Everything else lives under `internal/`, so nothing here
 is importable as a Go library — deliberately.
 
-**The supported harness is [Claude Code](https://claude.com/claude-code).** Herdr
-runs other agent kinds and Bermuda will launch them, but only Claude Code's flag
+**The supported harness is [Claude Code](https://claude.com/claude-code).** The
+Herdr app runs other agents and Bermuda will launch them, but only Claude Code's flag
 spellings are modelled — `--model`, `--effort`, `--agent`, the permission flags.
 Another kind gets its passthrough args and none of that, rather than flags
 invented on its behalf.

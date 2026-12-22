@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/bon5co/bermuda/v3/internal/herdrcli"
+	"github.com/bon5co/bermuda/v4/internal/herdrcli"
 )
 
 // The error classes the runner and reconcile branch on, as constructors, so
@@ -53,7 +53,7 @@ func GoneError(target string) *herdrcli.Error {
 
 // WorkspaceGoneError is a workspace that does not exist.
 func WorkspaceGoneError(id string) *herdrcli.Error {
-	return &herdrcli.Error{Code: CodeWorkspaceGone, Message: fmt.Sprintf("workspace %s not found", id)}
+	return &herdrcli.Error{Code: CodeWorkspaceGone, Message: fmt.Sprintf("space %s not found", id)}
 }
 
 // FdNameTakenError is a name another live agent is registered under.

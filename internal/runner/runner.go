@@ -23,9 +23,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/herdr"
-	"github.com/bon5co/bermuda/v3/internal/herdrcli"
-	"github.com/bon5co/bermuda/v3/internal/statefs"
+	"github.com/bon5co/bermuda/v4/internal/herdr"
+	"github.com/bon5co/bermuda/v4/internal/herdrcli"
+	"github.com/bon5co/bermuda/v4/internal/statefs"
 )
 
 // WorkspaceLabel is the dedicated workspace bermuda owns. Runs only ever
@@ -536,7 +536,7 @@ func (r *Runner) ExecuteIn(ctx context.Context, job Job, runID, runDir string) (
 
 	spaceID, err := r.spaceFor(ctx, job)
 	if err != nil {
-		return run, run.fail(fmt.Errorf("ensure workspace: %w", err))
+		return run, run.fail(fmt.Errorf("ensure bermuda's space: %w", err))
 	}
 	if job.feAgain {
 		if err := r.feEndEarlier(ctx, runID, run.AgentName); err != nil {
@@ -564,6 +564,7 @@ func (r *Runner) ExecuteIn(ctx context.Context, job Job, runID, runDir string) (
 		AgentArgs:   job.AgentArgs,
 		RunID:       runID,
 		JobID:       job.ID,
+		V4StateDir:  r.StateDir,
 		Timeout:     r.fcStartTimeout(),
 	})
 	if launched != nil {

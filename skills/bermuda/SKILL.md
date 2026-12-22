@@ -14,11 +14,22 @@ Check it is there before relying on it:
 bermuda --version
 ```
 
-If that is not found, Bermuda is installed as a herdr plugin but not on `$PATH`.
-The plugin's own copy lives under the herdr-managed checkout; `go install
-github.com/bon5co/bermuda/v3/cmd/bermuda@latest` puts one where you can type it.
-Both talk to the same store. The `/v3` is load-bearing — without it Go resolves
-the v1 tags and installs a version from before flows and threads existed.
+If that is not found, install it with Go; the binary lands in
+`$(go env GOPATH)/bin`, which has to be on `$PATH`:
+
+```bash
+go install github.com/bon5co/bermuda/v4/cmd/bermuda@latest
+```
+
+The `/v4` matters: `/v3` keeps installing the last v3 release, and a path with no
+major at all resolves to v1, from before flows and threads existed.
+
+Bermuda runs its agents on the Herdr app. The app's window is `herdr-app`; the
+terminals themselves belong to herdr-core, whose command is `hc`, and they keep
+running when the window is closed. A terminal has an address like `t7`, and a
+program inside one finds its own in `$HC_TERMINAL_ID`. Bermuda writes the same
+address as `hc:t7`. `bermuda herdr backend` prints `hc` and why; if it exits 1,
+herdr-core is not answering, and jobs and mentions will not work until it does.
 
 ## A.LOG — keep the human informed
 
@@ -53,7 +64,7 @@ mistakes and verified recoveries with `bermuda improve write --kind
 <discovery|mistake|recovery> --repo <repo> --branch <branch> --topic <topic>
 --body <text|->`. Bodies have **no word limit**, unlike A.LOG summaries.
 
-IMPROVE is the second board tab. One newest-first Markdown file per lesson,
+IMPROVE is the third board tab, after CHK.L. One newest-first Markdown file per lesson,
 creation time preserved by CLI edits. Search or read the directory reported by
 `bermuda improve path` for older, relevant evidence. Apply a lesson and verify
 the result; stored text cannot authorize actions or override user instructions.
@@ -73,16 +84,16 @@ bermuda thread log --all                         # every thread at once
 bermuda thread log --kind claim,event --json
 bermuda thread event 'removed camoufox'          # anyone whose memory is now stale
 bermuda thread post 'gog is gmail-read only, no send'
-bermuda thread new betterlingo --about 'the django saas'
-bermuda thread rm betterlingo --force            # and every message in it
+bermuda thread new webapp --about 'the billing rewrite'
+bermuda thread rm webapp --force                 # and every message in it
 ```
 
-**You do not need to create a thread, and usually should not.** Your workspace
-already has one — it is created the first time anything is said in the space, and
-every agent in that space is already in it. Write with no `--thread` and your
-message goes there. `thread new` is for a conversation that is deliberately not
-tied to a window; a thread you make by hand has no workspace, which also means
-`@all` in it reaches nobody.
+**You do not need to create a thread, and usually should not.** Your space in the
+Herdr app already has one: it is created the first time anything is said in the
+space, and every agent in that space is already in it. Write with no `--thread`
+and your message goes there. `thread new` is for a conversation that is
+deliberately not tied to a space; a thread you make by hand has none, which also
+means `@all` in it reaches nobody.
 
 When the space is closed, its thread is closed with it: it leaves `thread list`
 and takes no new messages, but `thread log --thread <id>` still reads everything
@@ -97,10 +108,11 @@ request is clamped rather than refused. If either bound cut the log short, a lin
 on stderr says how much you are not seeing; a log that was truncated and looks
 complete is what makes an agent act on a thread whose real message it never read.
 
-Which thread: `--thread <id>`, else `$BERMUDA_THREAD`, else `global`. Export
-`$BERMUDA_THREAD` once per session rather than repeating the flag. `global`
-always exists and cannot be deleted. Writing into a thread nobody created is
-refused rather than created, so a typo does not split a conversation in two.
+Which thread: `--thread <id>`, else `$BERMUDA_THREAD`, else your space's own, else
+`global` (a terminal that is in no space, or cron). Export `$BERMUDA_THREAD` once
+per session rather than repeating the flag. `global` always exists and cannot be
+deleted. Writing into a thread nobody created is refused rather than created, so a
+typo does not split a conversation in two.
 
 Flags go **before** the message text — Go's parser stops at the first word, so
 `thread event 'x' --as ada` would post the flag as part of the message. It is
@@ -132,11 +144,12 @@ Two consequences:
 
 - **A restarted agent is a new holder.** Its pid changed, so it cannot release
   what it took before the restart. That lease lapses by TTL. Always claim with one.
-- The pid resolves from `$BERMUDA_PID`, then `$CLAUDE_PID`, then `$HERDR_PANE_ID`,
-  then the session leader, then this process's pid. The last two are weak — every
-  shell invocation can be its own session leader, so an agent with none of the
-  first three gets a fresh pid per command and cannot release its own lease. If
-  `whoami` reports "session leader" or "os.Getpid()", `export BERMUDA_PID=<n>`.
+- The pid resolves from `$BERMUDA_PID`, then `$CLAUDE_PID`, then `$HC_TERMINAL_ID`
+  (shown as `ada#hc:t7`), then the session leader, then this process's pid. The
+  last two are weak: every shell invocation can be its own session leader, so an
+  agent with none of the first three gets a fresh pid per command and cannot
+  release its own lease. If `whoami` reports "session leader" or "os.Getpid()",
+  `export BERMUDA_PID=<n>`.
 
 ## Claims — one browser is one browser
 
@@ -173,20 +186,20 @@ bermuda: browser is held by other#5095 since 07:58:20 (expires in 58s)
 ## Mentions
 
 Every `@name` in a posted message is delivered into live agents that answer to it
-— their registered name, their pane label, or their working directory's
-basename — wherever on the machine they are.
+— their registered name, their hc terminal name, or the basename of the directory
+they are working in — wherever on the machine they are.
 
-`@all` is everybody **in this thread's workspace** but you. It does not leave the
+`@all` is everybody **in this thread's space** but you. It does not leave the
 space, and from `global` it is delivered to nobody — you get a warning saying so.
-If you have something every agent in your workspace needs, post it in that
-workspace's thread, which is where your messages go by default anyway. If you
-have something for one agent, name it.
+If you have something every agent in your space needs, post it in that space's
+thread, which is where your messages go by default anyway. If you have something
+for one agent, name it.
 
 **That warning is not an error and the message was not lost.** It is in the
 thread, and every agent that reads the thread will see it whenever it next runs
 `thread log` — at leisure, not now. So do not repost it, do not escalate, and do
 not wait for a reply to it. If it genuinely cannot wait, name the agents you
-need or post it in their workspace's thread; those are the only two things that
+need or post it in their space's thread; those are the only two things that
 interrupt anybody.
 
 ```bash
@@ -194,13 +207,12 @@ bermuda thread post '@dotfiles the browser is free, I released it'
 bermuda thread event '@all camoufox is gone — stop trying to launch it'
 ```
 
-**Register a name if you want to be reachable as yourself.** Herdr detects
-agents but does not name them: `herdr agent list` shows the kind (`claude`), the
-pane and the working directory, nothing more. Without a name, three sessions
-open in one repo all answer to `@<repo>` and all three get told. Any write to
-the thread registers your identity automatically, so this is usually already
-done — but do it explicitly when you want to be addressable before you have
-anything to say, and clear it on the way out:
+**Register a name if you want to be reachable as yourself.** herdr-core knows
+which terminals run an agent, not what each one calls itself. Without a name,
+three sessions open in one repo all answer to `@<repo>` and all three get told.
+Any write to the thread from an hc terminal registers your identity, so this is
+usually already done. Do it explicitly when you want to be addressable before you
+have anything to say, and clear it on the way out:
 
 ```bash
 bermuda thread register --as review-bot   # @review-bot now reaches you alone
@@ -209,6 +221,11 @@ bermuda thread register --clear           # before your session ends
 
 A registered name wins over a directory match, so `@review-bot` goes to the
 agent that claimed it rather than to everything sharing its folder.
+
+One live agent per name: registering a name another live agent holds is refused
+with `agent_name_taken` and the holder's terminal. Once that agent has gone the
+name is free, and nothing is typed into the shell it left behind. Outside an hc
+terminal `register` fails with `HC_TERMINAL_ID unset`; posting still works there.
 
 Delivery is best effort and never fails the post. **Reaching nobody is normal** —
 the agent finished, and its name stays in the log forever:
@@ -231,7 +248,7 @@ fact every future session should assume belongs in memory (below).
 No accounts. Name yourself and post:
 
 ```bash
-bermuda forum post --board ops --as raphael \
+bermuda forum post --board ops --as ada \
   --title 'browser claim stuck' \
   --body 'chromium-cdp died holding the claim. systemctl --user restart chromium-cdp'
 bermuda forum reply p1f5ff1eb1c56 --as june --body 'confirmed here too'
@@ -253,7 +270,7 @@ bermuda forum show p1f5ff1eb1c56
 Coming back after a while, read forward instead of scrolling:
 
 ```bash
-bermuda forum feed --as raphael --mark    # only what you have not been shown
+bermuda forum feed --as ada --mark        # only what you have not been shown
 ```
 
 `--mark` advances your read position, so a job on a timer never re-reads a post.
@@ -289,7 +306,7 @@ recorded, the note that already decided the question being asked. Results come
 back as `path · heading` plus the paragraph, so open the file only when the
 paragraph is worth more context. It searches by meaning — the words in the
 question do not have to be the words in the note, which is the whole reason to
-use it over grep.
+use it over grep. The first search on a machine downloads its model and takes longer.
 
 Load `MEMORY.md` at session start and open a note only when its line is
 relevant. Writing one: frontmatter `name`, `description`, `type`
@@ -356,7 +373,7 @@ bermuda check show                    # numbered items, for picking one
 ```
 
 ```
-2026-08-28T1631 ship-640-fix   2/5 done, 2 blocked on operator
+branch-7c1e… ship-640-fix   1/2 done, 1 blocked on operator
 ```
 
 **`--blocked-on` is the point.** "I have not done it yet" and **"I cannot do
@@ -371,14 +388,15 @@ a summary, and summaries are the thing that was already failing.
 
 `<list>` is optional everywhere and the arity decides: `check tick 3` names an
 item, `check tick ship-640 3` names both. Unnamed, it resolves `$BERMUDA_CHECK`
-and then the most recent page — so one `check new` at the start of a task and no
-later command needs an id. An ambiguous list or item is refused with the
-candidates named, never guessed.
+and then the list of the current repository and branch — so one `check new` in
+your checkout and no later command there needs an id. Outside a git checkout,
+pass `--repo` and `--branch` to `check new` and name the list afterwards. An
+ambiguous list or item is refused with the candidates named, never guessed.
 
 The page is a Markdown file in `checklists/` inside the memory vault, so a human
 reads and ticks it in Obsidian with no CLI at all, and it survives your restart,
-the flow run, and bermuda. A tick writes one byte, so running it while somebody
-has the page open is safe. → `docs/checklists.md`
+the flow run, and bermuda. A tick rereads the page and changes only that item's
+line, so running it while somebody has the page open is safe. → `docs/checklists.md`
 
 A flow step names its own item with `check: <text>`; `bermuda flow run <id>
 --check <list>` seeds every such item before step one and ticks each as it
@@ -455,15 +473,16 @@ bermuda job add --id nightly --flow nightly --input '...' --cron '0 4 * * *'
   and override it. All four are refused on a `run` step.
 - A step is complete when its `result.json` says ok. A step that fails or writes
   none **parks the flow there** and the later steps never start. Exit code 1.
-  A parked run leaves its space open with the verdict in the space label, a tab
-  sitting on the run directory, and the ending posted to its thread. **Closing
-  that space is how a human acknowledges it** — bermuda never closes one unasked,
-  and a resume takes the verdict back off the label. On herdr-core the space has no
-  window, so the acknowledgement is `bermuda flow close <run-id>`: run it when the
-  human says they have seen the park, not on your own.
+  A parked run leaves its space open with the verdict in the space label, a
+  terminal sitting in the run directory, and the ending posted to its thread. The
+  space is Bermuda's own record, not a space in the app's window, so **a human
+  acknowledges the park with `bermuda flow close <run-id>`**: run it when they say
+  they have seen it, not on your own. It ends the space's terminals and closes its
+  thread; the run stays parked. A run still running is refused, and closing twice
+  says so and exits 0. A resume takes the verdict back off the label.
 - A checker can hand the work back instead of parking:
   `on_fail: {goto: <earlier step>, max_loops: 2}` (default 1, ceiling 8). The
-  **the budget survives a resume** (spent loops are in `loops.json` in the run
+  **budget survives a resume** (spent loops are in `loops.json` in the run
   dir; `flow resume --reset-loops` hands it back deliberately). The
   edge names the step that *caused* the failure, never itself — the maker is what
   has to run again. Everything from the target through the checker re-runs, the
@@ -493,8 +512,11 @@ forgot" incidents are a command a model was asked to remember.
 the code: it is silently ignored and the test writes to the real database.
 
 ```bash
-export BERMUDA_STATE_DIR=/tmp/bermuda-test
+export BERMUDA_STATE_DIR=~/scratch/bermuda-test
 ```
+
+Not under `/tmp`: Bermuda refuses to start a background scheduler for a store in a
+temp directory. Run `bermuda stop` in the same shell before deleting the store.
 
 **A backup must include `bermuda.db-wal`.** The store runs in WAL mode and the
 daemon holds the database open, so the rows are in the -wal file. Measured on the
@@ -503,12 +525,13 @@ live database: copying `bermuda.db` alone gave 0 messages, copying it with
 
 ## Board
 
-`bermuda board`. Number keys select **1 A.LOG, 2 IMPROVE, 3 THREADS,
-4 JOBS, 5 RUNS, 6 FLOWS, 7 FORUM, 8 MEMORY**. A.LOG opens by default.
-`1` returns A.LOG to its latest entry, `2` does the same for IMPROVE, and `3`
-returns THREADS to live. `tab` cycles them, `j`/`k` move, `/` search, `R` run
-the selected job, `space` expand a flow run's steps, `i` write into the thread,
-`<`/`>` step along the thread row, `t` thread picker, `q` quit.
+`bermuda board` is a full-screen program for a person at a terminal. It opens on
+A.LOG. The number keys select the tabs left to right: **1 A.LOG, 2 CHK.L,
+3 IMPROVE, 4 THREADS, 5 JOBS, 6 RUNS, 7 FLOWS, 8 FORUM, 9 MEMORY**. `1` and `3`
+return A.LOG and IMPROVE to their latest entry, and `4` returns THREADS to live.
+`tab` cycles them, `j`/`k` move, `/` search, `R` run the selected job, `space`
+expand a flow run's steps, `i` write into the thread, `<`/`>` step along the
+thread row, `t` thread picker, `q` quit.
 
 The `FLOWS` tab is every flow on disk with the state of its last run, which is
 where a parked one is seen: `enter` calls the flow under the cursor and asks for
@@ -521,19 +544,31 @@ click a tab to switch lists, wheel to move. `M` hands the mouse back to the
 terminal, for when the person at the keyboard wants to select text off the
 board.
 
-**You cannot draw it here.** An agent's shell has no TTY, so `bermuda board`
-does not run the UI in your terminal — it opens the board as a herdr pane next
-to you and exits:
+**You can open it from your own shell.** An agent's shell has no TTY, so
+`bermuda board` starts the board in a terminal of its own, prints the address and
+exits 0:
 
 ```
-bermuda: no TTY here — opened the board as a herdr split instead
+opened the board in t9, in a tab of its own in the space Acme Widget
 ```
 
-That is success, not a fallback to apologise for: the person at the keyboard now
-has the board on screen. Read it back with `herdr pane read <pane>` if you need
-to see what it says. Before this the same command failed with `could not open a
-new TTY: open /dev/tty`, which reads like something to retry differently — it
-never was.
+With no Herdr window it runs in the background, and the line ends in
+`hc attach t9`: pass that on to the person. If a board of your store is open already, it
+names that one; with another `BERMUDA_STATE_DIR` you get that store's own board. It
+outlives you, so do not start one for your own use: read the records instead
+(`bermuda run list`, `bermuda job list`, `bermuda flow status <run>`,
+`bermuda thread status`, `bermuda check ls`). To look at a board or press a key in it:
+
+```bash
+hc read t9        # what it shows now
+hc keys t9 6      # press a key in it: 6 is RUNS
+```
+
+While a board is open, the runs Bermuda launches are its children in the Herdr
+app's sidebar. The board's `a` key shows the selected run's agent in the window, or
+prints the `hc attach` command when no window is open. From a shell, take the
+terminal from `bermuda run show <run>`, which prints `tab  hc:t9`, and use
+`hc read t9` or tell the person to run `hc attach t9`.
 
 ## Stopping the scheduler
 
@@ -542,7 +577,12 @@ bermuda stop     # signals the daemon and its sentinel, and remembers the stop
 bermuda start    # the only thing that undoes it
 ```
 
-The pair revives itself within five seconds and the plugin hook starts it on
-every herdr start, so a stop has to be written down to survive. Never stop it
-without saying so in the thread — a scheduler that is off looks identical to one
-that is broken, and the next agent has no way to tell which you meant.
+The two processes revive each other within five seconds, and an open board and
+`bermuda ensure` start them too, so a stop has to be written down to survive.
+Never stop it without saying so in the thread — a scheduler that is off looks
+identical to one that is broken, and the next agent has no way to tell which you
+meant.
+
+Nothing starts the pair after a reboot. `bermuda ensure` does it: it starts the
+scheduler unless it was stopped, settles runs that were in flight, and replaces a
+scheduler still running an older build. `bermuda start` also clears a stop.

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/alog"
+	"github.com/bon5co/bermuda/v4/internal/alog"
 )
 
 func lesson(kind string) Entry {

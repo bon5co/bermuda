@@ -2,18 +2,10 @@
 
 ## A checkout you can work in
 
-Link the checkout rather than installing it, which registers it where it stands
-and leaves you editing the files that actually run:
-
 ```bash
 git clone https://github.com/bon5co/bermuda && cd bermuda
-make build                       # link does not run build commands — install does
-herdr plugin link "$PWD"
+make build                       # ./bin/bermuda
 ```
-
-`herdr plugin unlink bon5co.bermuda` undoes that and leaves your files alone.
-Installing over a locally linked plugin is refused, so unlink before going back
-to the released one.
 
 ```bash
 make build      # stamps the version from `git describe`
@@ -21,21 +13,21 @@ make check      # vet + tests, what must pass before a merge
 make version    # show what a build would stamp
 ```
 
-`make` is a convenience. Herdr already requires Git to install from GitHub;
-Bermuda additionally needs Go. Herdr fetches a single commit without local tag
-refs, so the manifest fetches shallow tag refs before running plain `go build`.
-Go embeds an exact release tag automatically. Builds between releases show the
-short source revision; modified builds remain marked as modified. The identity
-comes from the binary, without a committed `VERSION` or manifest fallback.
+`make` is a convenience; plain `go build ./cmd/bermuda` works and needs only Go.
+`go install …/v4/cmd/bermuda@latest` reports the release tag it was built from, and
+`…@<pseudo-version>` reports that revision. A build between releases shows the short
+source revision, and one from a modified tree says so. The identity comes from the
+binary, without a committed `VERSION` file.
 
-For a release, bump the manifest version in a reviewed commit, merge it, and
-run the reusable release procedure from a clean checkout at `origin/main`:
+For a release, bump the version in `herdr-plugin.toml`, which is where the release
+script reads it, in a reviewed commit, merge it, and run the reusable release
+procedure from a clean checkout at `origin/main`:
 
 ```bash
-scripts/release.sh --check-only v3.4.0
-scripts/release.sh --draft v3.4.0 /path/to/release-notes.md "v3.4.0 — agent activity at a glance"
-scripts/release.sh --publish v3.4.0 /path/to/release-notes.md "v3.4.0 — agent activity at a glance"
-herdr plugin install bon5co/bermuda --ref v3.4.0 --yes
+scripts/release.sh --check-only v4.0.0
+scripts/release.sh --draft v4.0.0 /path/to/release-notes.md "v4.0.0"
+scripts/release.sh --publish v4.0.0 /path/to/release-notes.md "v4.0.0"
+go install github.com/bon5co/bermuda/v4/cmd/bermuda@v4.0.0
 ```
 
 The script checks formatting, build, vet, the full test suite and the executable
@@ -52,10 +44,10 @@ an executable runner path:
 
 ```bash
 BERMUDA_RELEASE_CHECK_RUNNER=/path/to/remote-runner \
-  scripts/release.sh --publish v3.4.0 /path/to/release-notes.md
+  scripts/release.sh --publish v4.0.0 /path/to/release-notes.md
 ```
 
-The runner receives `-- scripts/release.sh --go-checks v3.4.0`. It must synchronize
+The runner receives `-- scripts/release.sh --go-checks v4.0.0`. It must synchronize
 the current source tree, execute that command from the source root, and return
 its exit status. The private `--go-checks` mode needs no Git metadata and runs
 formatting, build, vet, the full tests with an isolated home, and a stamped
@@ -64,24 +56,23 @@ The outer script still checks the clean commit, fresh `origin/main`, manifest,
 and tags locally, and rechecks the commit after validation. With no runner,
 validation runs locally as before. A failing runner stops publication.
 
-Without `--ref`, Herdr installs the repository's default HEAD, which can be newer
-than the latest release. A `go install …@<pseudo-version>` binary likewise reports
-the source revision embedded in that module version.
-
-## Running your checkout as the plugin
+## Running your checkout
 
 ```bash
-make install-plugin    # build, then unlink and relink this directory
+make build
+cp bin/bermuda "$(go env GOPATH)/bin/bermuda"    # over the one on your PATH
+bermuda ensure
 ```
 
-`herdr plugin link` registers a directory where it stands and — unlike
-`herdr plugin install` — **does not run the manifest's build commands**, so a
-linked checkout runs whatever binary is in `./bin` right now. That is why the
-make target builds first, and why a linked plugin can silently run last week's
-code after a `git pull`.
+An open board notices the new binary and re-execs itself. The scheduler does not:
+`bermuda ensure` replaces it once no run is in flight, but only when it was started
+from the same path. If it was started from another copy, `bermuda stop` and
+`bermuda start` move it over.
 
-The board notices anyway: it watches its own binary and re-execs when it
-changes, so a board left open picks up a rebuild without being restarted.
+The scheduler keeps the environment it was started with. Started from an agent's
+shell it carries that agent's `HC_TERMINAL_ID`, and the runs it launches are listed
+under that agent. Restart it from a shell without it: `env -u HC_TERMINAL_ID
+bermuda start`.
 
 ## Testing against a store that is not yours
 
@@ -113,56 +104,78 @@ Copying a store means copying the **whole directory**. SQLite runs in WAL mode
 and the daemon holds the database open, so recent rows are in `bermuda.db-wal`:
 `bermuda.db` alone can restore as empty.
 
-## Which herdr bermuda talks to
+## The Herdr app backend
 
-Bermuda drives either the herdr TUI (`herdr`) or herdr-core (`hc`, with the
-`herdr-app` window). `bermuda herdr backend` prints the one it chose and the
-rule that chose it, `--json` for a script; it exits 1 with the reason on
-stderr when neither answers. The first rule that applies wins:
+Bermuda drives herdr-core through its `hc` command, and asks the window
+(`herdr-app`) only to name a tab. `bermuda herdr backend` prints `hc` and the rule
+that chose it, `--json` for a script; it exits 1 with the reason on stderr when
+nothing answers. `BERMUDA_HC_BIN` and `BERMUDA_HERDR_APP_BIN` name the two
+executables when they are not on `PATH`. What each operation does is written down in
+the [backend spec](hc-backend-spec.md).
 
-1. `BERMUDA_HERDR` is exactly `tui` or `hc`. Empty counts as unset; any other
-   value (`HC`, `Tui`, ` hc`) is an error naming the two allowed values.
-2. `HERDR_BIN_PATH` is set: `tui`. Tests pin it, so none reaches a real core.
-3. `HC_TERMINAL_ID` is set (a process inside herdr-core): `hc`.
-4. `HERDR_PANE_ID` or `HERDR_SOCKET_PATH` is set: `tui`.
-5. `herdr workspace list` answers within 2 s: `tui`.
-6. `hc server status` answers within 2 s: `hc`.
-7. Otherwise bermuda says so: `no herdr found: neither the herdr TUI server nor
-   herdr-core answered`.
+The backend for the older herdr terminal program is still in the code.
+`BERMUDA_HERDR=tui` selects it, and `herdr-plugin.toml` is its plugin manifest.
+Without the variable Bermuda also picks it inside that program, and, in a shell that
+is inside neither, when that program's server answers; `BERMUDA_HERDR=hc` rules it
+out. The full order is S1.2 of the spec. The rest of these docs describe the Herdr
+app only.
 
-`BERMUDA_HC_BIN` and `BERMUDA_HERDR_APP_BIN` name the `hc` and `herdr-app`
-executables when they are not on `PATH`, as `HERDR_BIN_PATH` does for `herdr`.
+To try things against a real herdr-core without touching your own terminals, give it
+a session of its own. `hc` starts a separate core for it:
 
-A test that needs either one writes a stub with `internal/herdr/herdrtest`: a
-fake `hc`, `herdr-app` or `herdr` that answers from a script and records every
-argv and stdin it was run with. Clear the variables above first (the
-`isolate` helper in `internal/herdr/helpers_test.go` does), or a test run from
-inside a herdr pane reaches the real one.
+```bash
+export HC_SESSION=bm-test BERMUDA_STATE_DIR=~/scratch/bermuda-test
+unset HC_TERMINAL_ID HC_TERMINAL_SOCKET HC_SCOPE
+hc ls                       # empty: none of your terminals are in this session
+bermuda herdr backend
+hc server stop              # ends this session's core and its terminals only
+```
+
+A Go test writes a stub with `internal/herdr/herdrtest`: a fake `hc` and
+`herdr-app` that answer from a script and record every argv and stdin they were run
+with. Clear the environment first (the `isolate` helper in
+`internal/herdr/helpers_test.go` does), or a test run from inside a terminal of the
+app reaches the real one.
+
+## The Herdr app mod
+
+`herdr-mods/bermuda` is JavaScript that the app loads, so `go test` does not see it.
+Its tests are in `herdr-mods/tests` and need node 22.15 or newer and no packages:
+
+```bash
+node --test herdr-mods/tests/
+herdr-app check herdr-mods/bermuda/mods/bermuda    # with the app installed
+```
+
+They load the real `main.js` with stand-ins for the app's modules
+(`mod-harness.mjs`) and press its keys and buttons. How it looks they cannot say:
+for that, open it in a window of its own, with another `HERDR_APP_HOME`,
+`HC_SESSION` and `BERMUDA_STATE_DIR`, and take a `herdr-app shot`.
 
 ## End to end, as a stranger
 
-`demo/e2e.Dockerfile` starts from a bare Ubuntu with Go, git and herdr on it and
-nothing else, installs Bermuda **from GitHub the way the README says to**, and
-then uses it: jobs, a flow that really runs, a failing step that parks, the
-thread and its claims, the scheduler and its off switch, the board's refusal to
-draw with no terminal, and an uninstall that leaves the store behind.
+`demo/e2e.Dockerfile` starts from a bare Ubuntu with Go, git and the older herdr
+terminal program, installs Bermuda from GitHub as that program's plugin, and then
+uses it: the `go install` line, A.LOG and IMPROVE, flows that really run, a failing
+step that parks, loops, threads and claims, the scheduler and its off switch, and an
+uninstall that leaves the store behind.
 
 ```bash
 docker build -f demo/e2e.Dockerfile -t bermuda-e2e .
 docker run --rm bermuda-e2e
 ```
 
-It tests what the demo container cannot: the demo builds from the working tree,
-which proves the code works and says nothing about whether anyone else can
-install it. Every check here is a promise the README or the docs make. Two of
-them were already wrong when the suite was first run — `herdr plugin list` does
-not print the plugin directory, and asking herdr what actions it registered
-needs a running server — and both were documentation bugs, not test bugs.
+**It does not check the Herdr app.** There is no `hc` in the container, and no herdr
+server of either kind is running, so no agent is launched, no mention is delivered
+and no space is opened. What it does check for v4 is that the published module
+installs under its `/v4` path and that everything that needs no herdr works on a
+clean machine. The Herdr app backend is covered by the tests with a fake `hc`, and
+by hand on macOS.
 
 ## The demo container
 
-`demo/` builds a clean Ubuntu with herdr, Bermuda and a demo store in it, and
-takes the screenshots in this documentation by driving a real terminal through
+`demo/` builds a clean Ubuntu with Bermuda and a demo store in it, and takes the
+screenshots of the board in this documentation by driving a real terminal through
 [VHS](https://github.com/charmbracelet/vhs):
 
 ```bash
@@ -170,10 +183,6 @@ docker build --build-arg VERSION=$(git describe --tags --always) \
   -f demo/Dockerfile -t bermuda-demo .
 docker run --rm --cap-add SYS_ADMIN -v "$PWD/assets:/out" bermuda-demo
 ```
-
-It doubles as a test of the install instructions above: the image starts from
-`ubuntu:24.04` with nothing on it, so anything the README forgets to mention
-fails the build.
 
 Three details the container needs, each of which fails differently:
 
@@ -233,10 +242,7 @@ ln -s "$PWD/bermuda/skills/bermuda-self-improve" "$HOME/.agents/skills/bermuda-s
 For Claude Code, use `~/.claude/skills` as the target directory instead.
 Link a checkout when the skills should follow its updates; a copy remains a
 snapshot. Verify that each link resolves to the intended `SKILL.md` file.
-The repository keeps Claude discovery links under `.claude/skills`. A Herdr
-plugin installation also contains the sources under
-`~/.config/herdr/plugins/github/bon5co.bermuda-<hash>/skills/`; `herdr plugin
-list` reports the installed source and revision.
+The repository keeps Claude discovery links under `.claude/skills`.
 
 The shipped [bermuda-install](../skills/bermuda-install/SKILL.md) setup skill
 places a short pointer in the user's standing instructions:
@@ -250,7 +256,7 @@ skills, rather than being copied into every session's instructions.
 
 - **Logo.** A terminal bitmap (half-block cells, two pixels per row) can render
   a real image, but at any size that reads clearly it costs more vertical rows
-  than a split pane can spare. Parked until there is a version that looks good
+  than a narrow terminal can spare. Parked until there is a version that looks good
   small.
 
 ---

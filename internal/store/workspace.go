@@ -137,6 +137,13 @@ func (s *Store) EnsureWorkspaceThread(ctx context.Context, workspaceID, label st
 	if strings.TrimSpace(label) == "" {
 		about = "a workspace nobody labelled"
 	}
+	if isHCWorkspace(wsID) {
+		// The Herdr app's word for it, in what thread list shows.
+		about = "the " + strings.TrimSpace(label) + " space"
+		if strings.TrimSpace(label) == "" {
+			about = "a space nobody named"
+		}
+	}
 	// Up to a handful of attempts, because the only way one fails is a collision
 	// with an id that is already taken, and the second draw of six random
 	// characters colliding as well is not a case worth looping forever over.

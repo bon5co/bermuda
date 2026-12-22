@@ -124,7 +124,8 @@ keeps working as a TUI program in any terminal.
 - S3.3 Anchor: a live terminal labelled `bermuda.anchor=1`. When one exists the run gets
   `--parent <anchor>` so it shows under the anchor in herdr-app's sidebar. `bermuda board` run
   under the hc backend labels its own terminal `bermuda.anchor=1` and `bermuda.board=1` at start
-  and removes both on exit. No anchor -> no --parent; the run still works.
+  and removes both on exit. No anchor -> no --parent; the run still works. Which store's board it
+  is decides too (R38).
 - S3.4 TabCreate/WaitShellPrompt/AgentStart collapse into the single S3.1 launch: the hc backend
   must not type a command line into a shell.
 - S3.5 Prompt (AgentPrompt): record turn T; `hc send` (S2.7 retry rule); then wait until turn > T
@@ -243,4 +244,5 @@ Answers to questions raised by the acceptance review and the slices. Each is bin
 - **R35 (S3.2, R24, review RV23).** Resuming a flow step on hc whose earlier attempt left a live terminal of its own (same agent name, same `bermuda.run`): the resume ends that terminal under the S3.10 rule and launches afresh. If its agent is `working` the resume is refused with a message naming the terminal, and nothing is ended. A taken name anywhere else stays an error (no rename, no retry).
 - **R36 (R33, review RV22).** The caller's own terminal includes the terminals it is a descendant of within the space: all of them are left to the detached process.
 - **R37 (R32, review RV24).** "Retried briefly" means at least two looks, however long one took.
+- **R38 (S3.3, R29, review of v4.0.0).** A board belongs to a store. Its terminal carries `bermuda.store=<id>`, the first 8 hex digits of the SHA-256 of the state directory with symlinks resolved, never the path; `bermuda board` sets it with the other two labels and takes it off with them, and a board started for a caller without a TTY has it from `hc run` on. A run gets `--parent` only for an anchor of the store it is recorded in, and `bermuda board` calls only such a board "already open". An anchor without the label counts as the default store's (`~/.bermuda`). The default store's board is named `bermuda-board`, any other's `bermuda-board-<id>`.
 - **R38 (S1.5).** Resuming a run whose space belongs to the other backend is refused like `flow close` refuses it, naming the backend to use; no second space is opened.

@@ -7,8 +7,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/herdrcli"
-	"github.com/bon5co/bermuda/v3/internal/runner"
+	"github.com/bon5co/bermuda/v4/internal/herdrcli"
+	"github.com/bon5co/bermuda/v4/internal/runner"
 	"github.com/charmbracelet/x/term"
 )
 
@@ -64,10 +64,18 @@ func boardPaneFor(paneID, workspace string) herdrcli.PluginPane {
 // boardFlagSet is the board's flags, shared with the test that reads the
 // manifest: the hooks Herdr runs are only ever exercised on somebody else's
 // machine, so what they pass is checked against the command that parses it.
-func boardFlagSet() (*flag.FlagSet, *bool) {
+func boardFlagSet() (*flag.FlagSet, *boardOpts) {
 	fs := flag.NewFlagSet("board", flag.ExitOnError)
-	pin := fs.Bool("pin", false, "open the board in bermuda's workspace, unfocused, and exit")
-	return fs, pin
+	return fs, &boardOpts{
+		pin:    fs.Bool("pin", false, "the older herdr terminal program only: open the board in bermuda's space there, unfocused, and exit"),
+		asJSON: fs.Bool("json", false, "print what the board shows as one JSON document, and exit"),
+	}
+}
+
+// boardOpts is what "bermuda board" accepts.
+type boardOpts struct {
+	pin    *bool
+	asJSON *bool
 }
 
 // pinBoard opens the board in bermuda's own workspace, unfocused, once.
@@ -136,7 +144,7 @@ func bermudaWorkspace(ctx context.Context, h *herdrcli.Client) (string, error) {
 // told to open the board would try it again, differently, forever.
 func openBoardElsewhere() error {
 	if !inHerdr() {
-		return fmt.Errorf("board draws a terminal UI and this shell has no TTY: run it in a terminal, or from a herdr session, where it opens in its own pane")
+		return fmt.Errorf("board draws a terminal UI and this shell has no TTY: run it in a terminal, or from inside Herdr, where it opens on its own")
 	}
 	pane := boardPaneFor(os.Getenv("HERDR_PANE_ID"), os.Getenv("HERDR_WORKSPACE_ID"))
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

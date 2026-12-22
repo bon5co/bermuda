@@ -62,7 +62,7 @@ COPY . /src
 # lands nowhere, and every screenshot says "dev" anyway, which is the failure
 # this ARG exists to prevent.
 ARG VERSION=dev
-RUN go build -ldflags "-X github.com/bon5co/bermuda/v3/internal/version.Tag=${VERSION}" \
+RUN go build -ldflags "-X github.com/bon5co/bermuda/v4/internal/version.Tag=${VERSION}" \
       -o /usr/local/bin/bermuda ./cmd/bermuda
 
 # The demo store is built at run time, not baked in: it carries timestamps, and

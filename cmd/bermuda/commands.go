@@ -10,14 +10,14 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/alog"
-	"github.com/bon5co/bermuda/v3/internal/board"
-	"github.com/bon5co/bermuda/v3/internal/herdrcli"
-	"github.com/bon5co/bermuda/v3/internal/improve"
-	"github.com/bon5co/bermuda/v3/internal/index"
-	"github.com/bon5co/bermuda/v3/internal/runner"
-	"github.com/bon5co/bermuda/v3/internal/store"
-	tokens "github.com/bon5co/bermuda/v3/internal/usage"
+	"github.com/bon5co/bermuda/v4/internal/alog"
+	"github.com/bon5co/bermuda/v4/internal/board"
+	"github.com/bon5co/bermuda/v4/internal/herdrcli"
+	"github.com/bon5co/bermuda/v4/internal/improve"
+	"github.com/bon5co/bermuda/v4/internal/index"
+	"github.com/bon5co/bermuda/v4/internal/runner"
+	"github.com/bon5co/bermuda/v4/internal/store"
+	tokens "github.com/bon5co/bermuda/v4/internal/usage"
 )
 
 // openStore opens the store in the state directory.
@@ -59,16 +59,24 @@ func reportTagBackfill(w io.Writer, n int) {
 // `--pin` is neither: it opens the board in bermuda's own workspace, in the
 // background, and exits. It is what the startup hook runs, so that bermuda has
 // a row in the sidebar before anybody has asked for one.
+//
+// `--json` prints what the board shows and opens nothing: see boardjson.go.
 func boardCmd(argv []string) error {
-	fs, pin := boardFlagSet()
+	fs, opts := boardFlagSet()
 	if err := fs.Parse(argv); err != nil {
 		return err
 	}
-	if *pin {
+	if *opts.asJSON {
+		return boardJSON(context.Background(), os.Stdout)
+	}
+	if *opts.pin {
+		if err := v4TUIOnly("board --pin"); err != nil {
+			return err
+		}
 		return pinBoard()
 	}
 	if !hasTTY() {
-		return openBoardElsewhere()
+		return v4BoardElsewhere()
 	}
 
 	s, err := openStore()
@@ -99,6 +107,8 @@ func boardCmd(argv []string) error {
 		},
 		RunFlow:    func(flowID, input string) error { return startFlowFromBoard(s, flowID, input) },
 		ResumeFlow: func(runID string) error { return resumeFlowRun(s, runID) },
+		FocusRun:   v4FocusRun(),
+		Herd:       v4BoardHerd(),
 		// The one directory this installation keeps flows in, resolved once
 		// here: a board that worked it out for itself could end up listing a
 		// flow the command layer would not find.

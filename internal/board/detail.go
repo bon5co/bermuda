@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/bon5co/bermuda/v3/internal/runner"
+	"github.com/bon5co/bermuda/v4/internal/runner"
 )
 
 // renderDetail shows one job's full configuration and its run history, which

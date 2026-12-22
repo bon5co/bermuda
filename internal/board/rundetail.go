@@ -8,8 +8,9 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/bon5co/bermuda/v3/internal/store"
-	"github.com/bon5co/bermuda/v3/internal/usage"
+	"github.com/bon5co/bermuda/v4/internal/herdr"
+	"github.com/bon5co/bermuda/v4/internal/store"
+	"github.com/bon5co/bermuda/v4/internal/usage"
 )
 
 // openRunDetail inspects the selected run.
@@ -102,7 +103,12 @@ func (m *Model) renderRunDetail() string {
 		row("duration", "still running")
 	}
 	row("agent", r.AgentName)
-	row("herdr tab", r.TabID)
+	if herdr.IsHCID(r.TabID) {
+		// The address as hc takes it: hc attach t7.
+		row("terminal", herdr.TrimHCID(r.TabID))
+	} else {
+		row("herdr tab", r.TabID)
+	}
 	// A flow run's steps compared notes somewhere, and the notes below are only
 	// the one line each step published. Without this the thread is invisible: the
 	// board would show a finished flow and no sign that the reasoning behind it is

@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/bon5co/bermuda/v3/internal/filecache"
+	"github.com/bon5co/bermuda/v4/internal/filecache"
 )
 
 // The board tells the reader to fix the file and press r. Restoring read

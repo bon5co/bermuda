@@ -85,3 +85,7 @@ $RECYCLE.BIN/
 
 # End of https://www.toptal.com/developers/gitignore/api/macos,windows,go
 /bin
+
+# herdr-app check writes these beside a mod it loads
+/herdr-mods/*/mods/*/gpui-kit.d.ts
+/herdr-mods/*/mods/*/jsconfig.json

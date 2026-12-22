@@ -12,7 +12,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/bon5co/bermuda/v3/internal/alog"
+	"github.com/bon5co/bermuda/v4/internal/alog"
 )
 
 func TestALogIsTheOpeningTab(t *testing.T) {

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bon5co/bermuda/v3/internal/improve"
+	"github.com/bon5co/bermuda/v4/internal/improve"
 )
 
 // A file avoids blocking on the platform's pipe capacity when an unrestricted

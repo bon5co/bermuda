@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/store"
+	"github.com/bon5co/bermuda/v4/internal/store"
 )
 
 // applyArgs parses argv against the real job flag set and applies it to j, the

@@ -37,6 +37,15 @@ jobs:
       - name: vet
         run: go vet ./...
 
+      # The mod for the Herdr app is JavaScript the app loads. Its tests load the same
+      # files with stand-ins for the app, with nothing but node.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: test the mod
+        run: node --test herdr-mods/tests/
+
       # -race because the parts most worth trusting are the daemon/sentinel
       # pair and the store, and both are only interesting under concurrency.
       - name: test

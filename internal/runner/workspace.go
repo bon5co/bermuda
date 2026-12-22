@@ -9,10 +9,10 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/herdr"
-	"github.com/bon5co/bermuda/v3/internal/herdrcli"
-	"github.com/bon5co/bermuda/v3/internal/lockfile"
-	"github.com/bon5co/bermuda/v3/internal/statefs"
+	"github.com/bon5co/bermuda/v4/internal/herdr"
+	"github.com/bon5co/bermuda/v4/internal/herdrcli"
+	"github.com/bon5co/bermuda/v4/internal/lockfile"
+	"github.com/bon5co/bermuda/v4/internal/statefs"
 )
 
 // Owning a space rather than moving into one.
@@ -90,7 +90,7 @@ func EnsureWorkspace(ctx context.Context, h herdr.Backend, stateDir, cwd string)
 		if ws := ownedWorkspace(ctx, h, stateDir); ws != nil {
 			return ws, nil
 		}
-		return nil, fmt.Errorf("workspace is being created elsewhere: %w", err)
+		return nil, fmt.Errorf("bermuda's space is being created elsewhere: %w", err)
 	}
 	defer lock.Release()
 
@@ -107,7 +107,7 @@ func EnsureWorkspace(ctx context.Context, h herdr.Backend, stateDir, cwd string)
 		// The space exists and the run can use it. Losing the record costs the
 		// next session a second space, which is worth saying out loud and not
 		// worth failing a run over.
-		return ws, fmt.Errorf("workspace %s created but not recorded: %w", ws.WorkspaceID, err)
+		return ws, fmt.Errorf("space %s created but not recorded: %w", ws.WorkspaceID, err)
 	}
 	return ws, nil
 }

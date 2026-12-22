@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/herdrcli"
+	"github.com/bon5co/bermuda/v4/internal/herdrcli"
 )
 
 // Timing of the waits below. Package variables rather than fields of HC because
@@ -96,7 +96,7 @@ func (h *HC) Launch(ctx context.Context, spec LaunchSpec) (*Launched, error) {
 	}
 	// Visibility is best-effort (S3.11): no anchor, or no answer about one, is a
 	// launch without --parent.
-	anchor := h.runAnchor(ctx)
+	anchor := h.runAnchor(ctx, V4StoreOf(spec.V4StateDir))
 	out, err := h.hc(ctx, runLaunchArgs(spec, anchor)...)
 	if err != nil {
 		var launched *Launched
@@ -253,30 +253,16 @@ func fcAnchors(t Terminal) bool {
 	return t.Live() && t.Address != "" && t.Status != nil && t.Status.App == fcBoardApp
 }
 
-// runAnchor is the address of the open board's terminal, labelled bermuda.anchor=1
-// (fcAnchors), or "" when there is none or hc could not say (S3.3, S3.11). With
-// several, the lowest address wins, so the choice is the same on every call.
-func (h *HC) runAnchor(ctx context.Context) string {
-	terms, err := h.ListTerminals(ctx, ListOpts{Labels: map[string]string{LabelAnchor: "1"}})
+// runAnchor is the address of the terminal the store's board is open in, labelled
+// bermuda.anchor=1 (fcAnchors), or "" when there is none or hc could not say (S3.3,
+// S3.11). With several, the lowest address wins, so the choice is the same on every
+// call. A board of another store does not list this run, so it is no place for it.
+func (h *HC) runAnchor(ctx context.Context, store V4Store) string {
+	addr, err := h.V4BoardOpen(ctx, store)
 	if err != nil {
 		return ""
 	}
-	var live []string
-	for _, t := range terms {
-		if fcAnchors(t) {
-			live = append(live, t.Address)
-		}
-	}
-	if len(live) == 0 {
-		return ""
-	}
-	sort.Slice(live, func(i, j int) bool {
-		if len(live[i]) != len(live[j]) {
-			return len(live[i]) < len(live[j])
-		}
-		return live[i] < live[j]
-	})
-	return live[0]
+	return addr
 }
 
 // -------------------------------------------------------------- S3.2 resolving

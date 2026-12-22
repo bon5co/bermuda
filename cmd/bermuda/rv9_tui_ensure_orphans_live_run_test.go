@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/herdrcli"
-	"github.com/bon5co/bermuda/v3/internal/store"
+	"github.com/bon5co/bermuda/v4/internal/herdrcli"
+	"github.com/bon5co/bermuda/v4/internal/store"
 )
 
 // RV9 (TUI, S1.6): "bermuda ensure" runs after a Herdr restart or live handoff,
