@@ -76,7 +76,7 @@ func flowRun(argv []string) error {
 	input := fs.String("input", "", "the x this flow is called with")
 	cwd := fs.String("cwd", "", "working directory for every step (default: here)")
 	model := fs.String("model", "", "model for agent steps that do not name one")
-	kind := fs.String("kind", "", "herdr agent kind")
+	kind := fs.String("kind", "", "agent to run")
 	check := fs.String("check", "", "checklist this run ticks its steps off on")
 	if len(argv) == 0 || strings.HasPrefix(argv[0], "-") {
 		return errors.New("usage: bermuda flow run <flow> [--input ...] [--cwd ...] [--model ...] [--check ...]")

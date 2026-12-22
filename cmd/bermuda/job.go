@@ -62,7 +62,7 @@ func registerJobFlags(fs *flag.FlagSet) *jobFlags {
 		flowID:      fs.String("flow", "", "id of a flow this job starts, instead of --prompt"),
 		flowInput:   fs.String("input", "", "the input passed to that flow on every fire"),
 		cwd:         fs.String("cwd", "", "working directory (default: current dir)"),
-		kind:        fs.String("kind", store.DefaultKind, "herdr agent kind"),
+		kind:        fs.String("kind", store.DefaultKind, "agent to run"),
 
 		model:           fs.String("model", store.DefaultModel, "agent model, e.g. sonnet or opus"),
 		permissionMode:  fs.String("permission-mode", defaultPermissionMode, "agent permission mode"),

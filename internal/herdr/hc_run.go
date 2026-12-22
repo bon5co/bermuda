@@ -257,26 +257,11 @@ func fcAnchors(t Terminal) bool {
 // (fcAnchors), or "" when there is none or hc could not say (S3.3, S3.11). With
 // several, the lowest address wins, so the choice is the same on every call.
 func (h *HC) runAnchor(ctx context.Context) string {
-	terms, err := h.ListTerminals(ctx, ListOpts{Labels: map[string]string{LabelAnchor: "1"}})
+	addr, err := h.V4BoardOpen(ctx)
 	if err != nil {
 		return ""
 	}
-	var live []string
-	for _, t := range terms {
-		if fcAnchors(t) {
-			live = append(live, t.Address)
-		}
-	}
-	if len(live) == 0 {
-		return ""
-	}
-	sort.Slice(live, func(i, j int) bool {
-		if len(live[i]) != len(live[j]) {
-			return len(live[i]) < len(live[j])
-		}
-		return live[i] < live[j]
-	})
-	return live[0]
+	return addr
 }
 
 // -------------------------------------------------------------- S3.2 resolving
