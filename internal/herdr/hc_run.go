@@ -145,20 +145,23 @@ func faLaunchUnanswered(err error) bool {
 //
 // ctx may be what cut the launch, so the search does not end with it. It has its
 // own bounds: looks are started for faLaunchLookFor, because the core can be a
-// little behind the call that was cut, and each has the usual call deadline.
+// little behind the call that was cut, and each has the usual call deadline. There are
+// at least two, because one that hangs outlasts faLaunchLookFor on its own (R37).
 func (h *HC) faFindLaunched(ctx context.Context, spec LaunchSpec, ours func(Terminal) bool) (*Launched, error) {
 	ctx = context.WithoutCancel(ctx)
-	for start := time.Now(); ; time.Sleep(faLaunchLookEvery) {
+	start := time.Now()
+	for made := 1; ; made++ {
 		t, err := h.GetTerminal(ctx, spec.AgentName)
 		if err == nil && t.Address != "" && ours(t) {
 			return &Launched{PaneID: t.ID(), TabID: t.ID()}, nil
 		}
-		if time.Since(start)+faLaunchLookEvery > faLaunchLookFor {
+		if made > 1 && time.Since(start)+faLaunchLookEvery > faLaunchLookFor {
 			if err == nil {
 				err = fmt.Errorf("terminal %s is not this run's", t.ID())
 			}
 			return nil, err
 		}
+		time.Sleep(faLaunchLookEvery)
 	}
 }
 

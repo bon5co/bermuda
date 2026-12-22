@@ -196,12 +196,18 @@ line rather than a transcript. The thread carries the evidence.
   run's: the TUI hands workspace ids out again after a restart, so the command
   goes by the space's `FLOWS:<flow>:` name and leaves anything else alone. When
   herdr cannot say what the space is called, nothing is closed and the reason is
-  printed. Typed in a terminal of the space itself it does all of this first and
-  that terminal goes last, a moment after the message.
+  printed. Typed in a terminal of the space itself, or in one started from there, it
+  does all of this first and those terminals go last, a moment after the message.
 - **On herdr-core a resume does not guess either.** Only "there is no such space"
   opens a new one. When the core does not answer, the resume asks again for a few
   seconds and then stops with that error; the run stays parked as it was, and the
   same command can be given again.
+- **A resumed step starts afresh on herdr-core.** The terminal its earlier attempt
+  left open, at a start-up dialog for instance, is ended first. If the agent in it is
+  still working the resume is refused and names the terminal, and so it is when the
+  resume was typed in that terminal itself; nothing is ended then.
+- **A run is resumed on the backend it was started on.** On the other one the resume
+  is refused, as `flow close` is, and the message gives the command that works.
 - **Unless the flow says `close_on_park: true`.** A stable line whose parks are
   read from the thread and `bermuda flow status` sets it at the top of the file,
   so a daily run that parks does not leave a window behind. The thread still

@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -137,6 +138,8 @@ type StepRun struct {
 	StartedAt time.Time
 	EndedAt   time.Time
 	Err       error
+	// feAgain: the step had been started before this attempt, by whichever process.
+	feAgain bool
 }
 
 // FlowRun is the record of one execution of a flow.
@@ -439,6 +442,7 @@ func (w *Flow) Execute(ctx context.Context, job store.Job, def flow.Flow, input,
 			pending = nil
 		}
 
+		sr.feAgain = feRanBefore(sr.Dir)
 		if err := w.prepare(sr.Dir); err != nil {
 			sr.Outcome, sr.ParkReason, sr.Err = OutcomeParked, ParkNoResult, err
 		} else if step.IsAgent() {
@@ -548,7 +552,12 @@ func (w *Flow) Execute(ctx context.Context, job store.Job, def flow.Flow, input,
 			// is what happens if the overwatch has nothing to add. Asking it
 			// here rather than earlier keeps that true: the park is already
 			// recorded, and a decision only ever moves the run off it.
-			if !overseen {
+			//
+			// A step whose own earlier agent holds its terminal is not a question for
+			// it: the resume is what was refused (R35), and a retry decided on here
+			// would work beside that agent.
+			var held *FeHeld
+			if !overseen || errors.As(sr.Err, &held) {
 				return wr, wr.Err
 			}
 			why := string(wr.ParkReason)
@@ -765,6 +774,7 @@ func (w *Flow) runAgentStep(ctx context.Context, job store.Job, step store.Step,
 		return
 	}
 	j := StepJob(job, step)
+	j.feAgain = sr.feAgain
 	if w.Space.Usable() {
 		// Every step of one run in one space, so all of them are in the thread that
 		// space owns. A step whose space has gone falls back inside the launcher

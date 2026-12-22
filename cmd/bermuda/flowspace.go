@@ -131,8 +131,8 @@ var (
 //
 // For a space of the hc backend only the "no such workspace" answer means that
 // (R32), and so does an entry that is not this flow's (R26). Anything else is a core
-// that did not answer: it is asked again for a moment, and then it is the caller's
-// error. Taking it for "gone" would open a second space and forget the first, which
+// that did not answer: it is asked again for a moment, at least once however long the
+// first look took (R37), and then it is the caller's error. Taking it for "gone" would open a second space and forget the first, which
 // has no window anybody could find it by.
 //
 // On the herdr TUI any failure counts as gone, as it always has (S1.6).
@@ -144,14 +144,15 @@ func fdRecordedSpace(ctx context.Context, h herdr.Backend, id, flowID string) (*
 		}
 		return ws, nil
 	}
-	for start := time.Now(); ; {
+	start := time.Now()
+	for made := 1; ; made++ {
 		ws, err := h.WorkspaceGet(ctx, id)
 		switch {
 		case err == nil && ws != nil && fdIsFlowSpace(ws.Label, flowID):
 			return ws, nil
 		case err == nil, herdrcli.Code(err, herdr.CodeWorkspaceGone):
 			return nil, nil
-		case time.Since(start)+fdLookEvery > fdLookFor:
+		case made > 1 && time.Since(start)+fdLookEvery > fdLookFor:
 			return nil, err
 		}
 		select {
@@ -250,21 +251,24 @@ func fdCloseSpace(ctx context.Context, h interface {
 	return err
 }
 
-// fdEndScript ends one terminal and removes it, from outside: $1 is hc, $2 the
-// terminal, $3 the bermuda that asked. It lets that bermuda finish (for up to 10 s)
+// fdEndScript ends terminals and removes them, from outside: $1 is hc, $2 the
+// terminals' addresses, $3 the bermuda that asked. It lets that bermuda finish (for up to 10 s)
 // and leaves its last line on the screen for a moment. The kill is repeated with the
 // removal because a core that is restarting refuses both, and ending a terminal that
 // has already ended does nothing.
 const fdEndScript = `n=0
 while [ $n -lt 100 ] && kill -0 "$3" 2>/dev/null; do n=$((n+1)); sleep 0.1; done
 sleep 0.5
-n=0
-while [ $n -lt 20 ]; do
-  "$1" kill "$2"
-  "$1" rm "$2" && exit 0
-  n=$((n+1)); sleep 0.5
+left=0
+for t in $2; do
+  n=0
+  until "$1" kill "$t"; "$1" rm "$t"; do
+    n=$((n+1))
+    [ $n -lt 20 ] || { left=1; break; }
+    sleep 0.5
+  done
 done
-exit 1`
+exit $left`
 
 // fdStart starts a process nobody waits for. A variable so a test can look at what
 // would be started without leaving it running behind the test.
@@ -275,26 +279,33 @@ var fdStart = func(cmd *exec.Cmd) error {
 	return cmd.Process.Release()
 }
 
-// fdEndOwnTerminal ends and removes the terminal this process runs in, "" for none
-// (R33). Ending it ends this process, so neither can be done from here: both are
+// fdEndOwnTerminal ends and removes the terminals this process runs in, as
+// FdCloseSpace names them, "" for none (R33, R36). Ending one ends this process, so neither can be done from here: both are
 // left to a process in a session of its own, which the hangup does not reach. It is
 // called last, when everything a person has to be told has been printed.
 //
 // own comes from FdCloseSpace, which has checked that bermuda started the terminal
-// (S3.10). Where no such process can be started the terminal is ended from here, and
-// what stays behind is its finished record.
+// (S3.10). Where no such process can be started they are ended from here, and what
+// stays behind is a finished record.
 func fdEndOwnTerminal(ctx context.Context, hc *herdr.HC, own string) {
 	if own == "" {
 		return
 	}
+	ids := strings.Fields(own)
+	addrs := make([]string, len(ids))
+	for i, id := range ids {
+		addrs[i] = herdr.TrimHCID(id)
+	}
 	cmd := exec.Command("/bin/sh", "-c", fdEndScript, "bermuda-close",
-		hc.Bin, herdr.TrimHCID(own), strconv.Itoa(os.Getpid()))
+		hc.Bin, strings.Join(addrs, " "), strconv.Itoa(os.Getpid()))
 	cmd.SysProcAttr = detachSysProcAttr()
 	if fdStart(cmd) == nil {
 		return
 	}
-	if err := hc.KillOwned(ctx, own); err != nil {
-		fmt.Fprintf(os.Stderr, "bermuda: this terminal (%s) is still open: %v\n", own, err)
+	for _, id := range ids {
+		if err := hc.KillOwned(ctx, id); err != nil {
+			fmt.Fprintf(os.Stderr, "bermuda: this terminal (%s) is still open: %v\n", id, err)
+		}
 	}
 }
 
@@ -340,9 +351,8 @@ func fbCloseRunSpace(ctx context.Context, s *store.Store, h herdr.Backend, rec s
 		fmt.Fprintf(out, "run %s opened no space; there is nothing to close\n", rec.ID)
 		return nil
 	}
-	if owner := fbBackendOf(id); (h.Name() == herdr.NameHC || h.Name() == herdr.NameTUI) && h.Name() != owner {
-		return fmt.Errorf("the space of run %s (%s) belongs to the %s backend and this process is on %s: "+
-			"BERMUDA_HERDR=%s bermuda flow close %s", rec.ID, id, owner, h.Name(), owner, rec.ID)
+	if err := feOtherBackend(h, rec, "close"); err != nil {
+		return err
 	}
 	other, err := fdRunningIn(ctx, s, id, rec.ID)
 	if err != nil {
@@ -396,6 +406,19 @@ func fdRunningIn(ctx context.Context, s *store.Store, space, runID string) (stri
 		}
 	}
 	return "", nil
+}
+
+// feOtherBackend refuses a flow verb for a run whose space the other backend handed out
+// (S1.5, R38), and names the command that would work. nil when the run has no space, or
+// one of this backend, or no backend answered at all, which the caller finds out itself.
+func feOtherBackend(h herdr.Backend, rec store.Run, verb string) error {
+	id := strings.TrimSpace(rec.Space)
+	owner := fbBackendOf(id)
+	if id == "" || h.Name() == owner || (h.Name() != herdr.NameHC && h.Name() != herdr.NameTUI) {
+		return nil
+	}
+	return fmt.Errorf("the space of run %s (%s) belongs to the %s backend and this process is on %s: "+
+		"BERMUDA_HERDR=%s bermuda flow %s %s", rec.ID, id, owner, h.Name(), owner, verb, rec.ID)
 }
 
 // fbBackendOf names the backend that handed out an id (S1.5).
