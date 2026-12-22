@@ -50,8 +50,15 @@ type Terminal struct {
 		CWD  string   `json:"cwd"`
 		Argv []string `json:"argv"`
 	} `json:"foreground"`
+	// Reported is true once a program in the terminal has reported a status, and
+	// stays true after it is gone: with a nil Status it says an agent was here and
+	// has left (R28).
+	Reported bool   `json:"reported"`
 	ExitCode *int   `json:"exit_code"`
 	Reason   string `json:"reason"`
+	// Signal is the signal that ended the program, nil when none did. hc gives
+	// such an end the reason "exited" and no exit code.
+	Signal *int `json:"signal"`
 }
 
 // TerminalStatus is an agent's reported state: {"app":"claude-code","state":"idle"}.

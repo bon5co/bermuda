@@ -304,6 +304,11 @@ no second place to forget it. It is best-effort: if herdr will not take the
 name, the message is still posted. Trading the durable record for the
 convenience of being mentionable is the wrong way round.
 
+A name belongs to one live agent. Registering one that another live agent holds is
+refused with `agent_name_taken`, naming the holder. Once that agent has left its
+terminal the name is free again, and a mention of it is never typed into the shell
+it left behind.
+
 Three rules keep it honest:
 
 - **A mention that reaches nobody is not an error.** The log is full of names of

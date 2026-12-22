@@ -94,6 +94,7 @@ func TestFBFlowCloseOnTheTUIClosesTheWorkspace(t *testing.T) {
 	s := flowStore(t)
 	hrdIsolate(t)
 	fake := herdrtest.NewHerdr(t).Use("HERDR_BIN_PATH")
+	fake.OnCLI("workspace get w7", herdrtest.Out(`{"id":"1","result":{"workspace":{"workspace_id":"w7","label":"FLOWS:heals:abc123"}}}`))
 	fake.OnCLI("workspace close w7", herdrtest.Out(`{"id":"1","result":{}}`),
 		herdrtest.OutExit(`{"id":"1","error":{"code":"workspace_not_found","message":"workspace w7 not found"}}`, 1))
 	fbParkedRow(t, s, "w7", "parked")

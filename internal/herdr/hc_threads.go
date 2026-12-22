@@ -29,7 +29,8 @@ type ThrAgent struct {
 	Registered string
 	// TermName is the terminal's hc name, "" when it has none.
 	TermName string
-	CWD      string
+	// CWD is where the agent is working now, not where its terminal was opened.
+	CWD string
 	// Space is the workspace id (hc:<space id>, hc:vs-<slug>), "" when the
 	// terminal is in no space.
 	Space string
@@ -49,11 +50,35 @@ func (a ThrAgent) Name() string {
 
 // thrIsAgent is S2.5: a live terminal that reports an agent status or carries a
 // registered name, and is not the board's own terminal.
+//
+// Both labels outlive the program that put them there, so the status decides what
+// they still mean:
+//
+//   - no status, but there was one (Reported): the agent has gone and what is left
+//     is its shell, which would run whatever is typed into it. Nobody is there,
+//     registered or not (R28);
+//   - bermuda.board=1 under another program's status: the board was killed before
+//     it could take the label off, and that program is somebody to talk to (R29).
 func thrIsAgent(t Terminal) bool {
-	if !t.Live() || t.Labels[LabelBoard] == "1" {
+	if !t.Live() {
 		return false
 	}
-	return t.Status != nil || t.Labels[LabelName] != ""
+	board := t.Labels[LabelBoard] == "1"
+	if t.Status == nil {
+		return !t.Reported && !board && t.Labels[LabelName] != ""
+	}
+	return !board || !herdrcli.IsBoardAgent(t.Status.App)
+}
+
+// fdCWD is where the program in a terminal is working (R30): the foreground
+// program's directory when hc reports one. The terminal's own cwd is the folder it
+// was launched in and never changes, so it is only the answer when there is no
+// better one.
+func fdCWD(t Terminal) string {
+	if t.Foreground != nil && t.Foreground.CWD != "" {
+		return t.Foreground.CWD
+	}
+	return t.CWD
 }
 
 // thrAgentState maps hc's status.state onto the agent states bermuda knows; a
@@ -83,7 +108,7 @@ func (h *HC) ThrLive(ctx context.Context) ([]ThrAgent, error) {
 		if !thrIsAgent(t) {
 			continue
 		}
-		a := ThrAgent{ID: t.ID(), Registered: t.Labels[LabelName], TermName: t.Name, CWD: t.CWD}
+		a := ThrAgent{ID: t.ID(), Registered: t.Labels[LabelName], TermName: t.Name, CWD: fdCWD(t)}
 		if t.Status != nil {
 			a.App, a.State = t.Status.App, t.Status.State
 		}
@@ -178,6 +203,9 @@ func (h *HC) AgentNotify(ctx context.Context, target, text string) error {
 	start := time.Now()
 	lookup, cancel := context.WithTimeout(ctx, total)
 	addr, err := h.thrTarget(lookup, target)
+	if err == nil && h.fdAgentLeft(lookup, addr) {
+		err = GoneError(HCID(addr))
+	}
 	cancel()
 	if err != nil {
 		return thrNotDelivered(err)
@@ -197,8 +225,22 @@ func (h *HC) AgentNotify(ctx context.Context, target, text string) error {
 	return nil
 }
 
+// fdAgentLeft reports whether the agent of a terminal has gone and left its shell
+// (R28). The list a target was picked from can be a minute old by the time its turn
+// comes, since every target before it may take 20 s, and a shell runs what is typed
+// into it. A terminal that cannot be read is left to the send, which says why.
+func (h *HC) fdAgentLeft(ctx context.Context, addr string) bool {
+	t, err := h.GetTerminal(ctx, addr)
+	return err == nil && t.Live() && t.Status == nil && t.Reported
+}
+
 // AgentRename registers the speaker's name: label bermuda.name on the terminal
 // (S2.4).
+//
+// A name is one agent's. One that a different live agent holds is refused with
+// FdCodeNameTaken, as herdr itself does (R31). A holder that is no longer live does
+// not block it, and loses the label: left on, it would make a second @name out of
+// the next agent started in that shell.
 func (h *HC) AgentRename(ctx context.Context, target, name string) error {
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -208,8 +250,46 @@ func (h *HC) AgentRename(ctx context.Context, target, name string) error {
 	if err != nil {
 		return err
 	}
-	_, err = h.SetLabels(ctx, addr, map[string]string{LabelName: name})
-	return err
+	left, err := h.fdNameFree(ctx, addr, name)
+	if err != nil {
+		return err
+	}
+	if _, err = h.SetLabels(ctx, addr, map[string]string{LabelName: name}); err != nil {
+		return err
+	}
+	for _, old := range left {
+		_, _ = h.RemoveLabels(ctx, old, LabelName)
+	}
+	return nil
+}
+
+// fdNameFree checks that no live agent but the one at addr is registered under
+// name, and returns the terminals that still carry it with no agent in them.
+//
+// Names compare without case, because that is how a mention finds them: with "Ada"
+// and "ada" both registered, @ada is typed into both.
+//
+// Failing to ask is an error, not a free name. The exception is a core that does
+// not know terminal.list: it cannot name a live agent to anybody, so there is none
+// to protect.
+func (h *HC) fdNameFree(ctx context.Context, addr, name string) (left []string, err error) {
+	terms, err := h.ListTerminals(ctx, ListOpts{})
+	if IsKind(err, "unknown_method") {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("could not check whether the name %s is free: %w", name, err)
+	}
+	for _, t := range terms {
+		if t.Address == addr || !strings.EqualFold(strings.TrimSpace(t.Labels[LabelName]), name) {
+			continue
+		}
+		if thrIsAgent(t) {
+			return nil, FdNameTakenError(name, t.ID())
+		}
+		left = append(left, t.Address)
+	}
+	return left, nil
 }
 
 // AgentClearName removes the speaker's name: "bermuda.name=" (S2.4).
@@ -256,7 +336,7 @@ func (h *HC) thrPaneList(ctx context.Context, workspaceID string) ([]herdrcli.Pa
 			TabID:       t.ID(),
 			WorkspaceID: space,
 			AgentStatus: thrAgentState(state),
-			CWD:         t.CWD,
+			CWD:         fdCWD(t),
 			Label:       t.Name,
 		})
 	}

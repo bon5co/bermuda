@@ -374,7 +374,11 @@ func runFlow(ctx context.Context, s *store.Store, j store.Job, rec store.Run, op
 	// reuses the one it recorded, which is how the second half of a run ends up in
 	// the same conversation as the first.
 	resumed := strings.TrimSpace(rec.Space) != ""
-	space := openFlowSpace(ctx, s, def, &rec, j.CWD)
+	space, err := fdFlowSpace(ctx, s, def, &rec, j.CWD)
+	if err != nil {
+		// Before the row is changed: the run is still parked as it was (R32).
+		return nil, err
+	}
 	rec.Outcome, rec.ParkReason, rec.EndedAt = "running", "", nil
 	if err := s.PutRun(ctx, rec); err != nil {
 		return nil, fmt.Errorf("record run start: %w", err)

@@ -61,13 +61,13 @@ func TestAgentListKeepsOnlyWhatS25Names(t *testing.T) {
 	h, fake := fastHC(t)
 	fake.OnRPC("doc.get", herdrtest.Result(appDocJSON))
 	fake.OnRPC("terminal.list", thrList(
-		thrTerm{addr: "t1", cwd: "/w/a", app: "claude-code", status: "working"},                                               // status only
-		thrTerm{addr: "t2", cwd: "/w/b", labels: map[string]string{"bermuda.name": "ada"}},                                    // name only
-		thrTerm{addr: "t3", cwd: "/w/c"},                                                                                      // a plain shell
-		thrTerm{addr: "t4", cwd: "/w/d", app: "claude-code", status: "idle", labels: map[string]string{"bermuda.board": "1"}}, // the board
-		thrTerm{addr: "t5", cwd: "/w/e", state: "finished", app: "claude-code", status: "done"},                               // gone
-		thrTerm{addr: "t6", cwd: "/w/f", labels: map[string]string{"bermuda.board": "0", "bermuda.name": "bo"}},               // board=0 is not the board
-		thrTerm{addr: "t7", cwd: "/w/g", labels: map[string]string{"bermuda.board": "1", "bermuda.name": "x"}},                // the board, even registered
+		thrTerm{addr: "t1", cwd: "/w/a", app: "claude-code", status: "working"},                                           // status only
+		thrTerm{addr: "t2", cwd: "/w/b", labels: map[string]string{"bermuda.name": "ada"}},                                // name only
+		thrTerm{addr: "t3", cwd: "/w/c"},                                                                                  // a plain shell
+		thrTerm{addr: "t4", cwd: "/w/d", app: "bermuda", status: "idle", labels: map[string]string{"bermuda.board": "1"}}, // the board
+		thrTerm{addr: "t5", cwd: "/w/e", state: "finished", app: "claude-code", status: "done"},                           // gone
+		thrTerm{addr: "t6", cwd: "/w/f", labels: map[string]string{"bermuda.board": "0", "bermuda.name": "bo"}},           // board=0 is not the board
+		thrTerm{addr: "t7", cwd: "/w/g", labels: map[string]string{"bermuda.board": "1", "bermuda.name": "x"}},            // the board, even registered
 	))
 
 	got, err := h.AgentList(context.Background())

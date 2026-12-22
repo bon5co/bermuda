@@ -326,9 +326,9 @@ func resolveRun(ctx context.Context, r store.Run, h herdr.Backend) (store.Run, b
 //
 //   - terminal gone        -> parked as orphaned, as on the TUI
 //   - terminal finished    -> done when its program exited by itself, which is
-//     not the same as being lost; parked as orphaned when hc says something
-//     else ended it (killed, a host shutdown, a lost holder, a restart), since
-//     an interrupted run did not finish (R21)
+//     not the same as being lost; parked as orphaned when something else ended
+//     it (killed, a host shutdown, a lost holder, a restart, a signal) or it
+//     failed, since neither is a run that finished (R21, R27)
 //   - terminal live        -> still running; left alone
 //   - hc cannot be asked   -> left alone: not knowing is not "gone", and parking
 //     every run because the core was restarting would be worse than the stuck
@@ -345,10 +345,10 @@ func resolveHCRun(ctx context.Context, r store.Run, f runTerminalFinder) (store.
 	switch {
 	case !found:
 		r.Outcome, r.ParkReason, r.EndedAt = "parked", "orphaned", &now
-	case !t.Live() && !fbExitedByItself(t):
+	case !t.Live() && fdCutShort(t) != "":
 		r.Outcome, r.ParkReason, r.EndedAt = "parked", "orphaned", &now
 		if r.Note == "" {
-			r.Note = fmt.Sprintf("agent terminal was ended from outside (%s) without writing a result file", t.Reason)
+			r.Note = fdCutShort(t) + " without writing a result file"
 		}
 	case !t.Live():
 		r.Outcome, r.ParkReason, r.EndedAt = "done", "", &now
@@ -361,11 +361,25 @@ func resolveHCRun(ctx context.Context, r store.Run, f runTerminalFinder) (store.
 	return r, true
 }
 
-// fbExitedByItself reports whether a finished terminal's program ended on its
-// own (R21). hc says why a program ended; a terminal that does not say is one from
-// before it did, and counts as having exited.
-func fbExitedByItself(t herdr.Terminal) bool {
-	return t.Reason == "" || t.Reason == "exited"
+// fdCutShort says what kept a finished terminal's program from ending by itself,
+// "" when nothing did (R21, R27).
+//
+// hc names what ended a program; a terminal that does not say is one from before
+// it did, and counts as having exited. "exited" alone is not the whole answer: hc
+// gives it as well for a program a signal ended (kill -9, or the system short of
+// memory), with the signal beside it, and for one that failed, with its exit code.
+// Neither did its work, and calling it done would hide that from everybody. An exit
+// code hc does not know says nothing.
+func fdCutShort(t herdr.Terminal) string {
+	switch {
+	case t.Reason != "" && t.Reason != "exited":
+		return fmt.Sprintf("agent terminal was ended from outside (%s)", t.Reason)
+	case t.Signal != nil:
+		return fmt.Sprintf("agent program was ended by signal %d", *t.Signal)
+	case t.ExitCode != nil && *t.ExitCode != 0:
+		return fmt.Sprintf("agent program exited with code %d", *t.ExitCode)
+	}
+	return ""
 }
 
 // runDirFor is where a run's artifacts live, derived the same way the runner
