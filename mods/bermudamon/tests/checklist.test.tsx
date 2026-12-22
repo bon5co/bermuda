@@ -209,3 +209,8 @@ test('calls are parsed like a shell: quotes, paths, prefixes, mentions', async (
   expect(checklistCalls('cd w && bermuda \\\n  check tick 3 | cat')).toEqual([{ verb: 'tick', args: ['3'] }])
   expect(checklistCalls('echo bermuda check tick 1; grep "bermuda check" notes.md')).toEqual([])
 })
+
+test('a dropped item counts for nothing and keeps its number', () => {
+  const list = parseChecklist('# ship\n\n- [x] one\n- [-] two\n- [ ] three\n', null)
+  expect(list).toMatchObject({ done: 1, total: 2, blocked: 0, open: [{ n: 3, text: 'three' }] })
+})

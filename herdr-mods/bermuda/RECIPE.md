@@ -41,7 +41,7 @@ Top to bottom, in the pane's own surface color (`surface`), text 13 px and 12 px
    A run shows its state, buttons, note, start, length, input, id, steps, and what its steps
    told each other. A job shows its schedule and recent runs, a thread its last 50 messages
    of the past 7 days, newest first, a checklist its whole page with a box
-   for each item, ticked ones checked and muted, and who a blocked one waits on, a lesson
+   for each item, ticked ones checked and muted, dropped ones with a dash, and who a blocked one waits on, a lesson
    its whole text.
 
 It works from 320 px up, in light and dark: every color is a theme color.

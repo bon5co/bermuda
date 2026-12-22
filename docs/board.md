@@ -265,7 +265,7 @@ empty, and one line in `errors` names `bermuda ensure`, which brings it up to da
 | `jobs` | favorites first: id, name, schedule as the board shows it, enabled, finished, next run, last run | 200 |
 | `flows` | by id: about, input, number of steps, last run; `error` for a file that does not parse | 100 |
 | `threads` | open ones, latest activity first, with their message counts | 50 |
-| `checklists` | those with something open: done, total, blocked, the open items, blocked ones first, and the `ticked` ones | 30, plus every older one that waits on a person; 40 open and 40 ticked items each |
+| `checklists` | those with something open: done, total, blocked, the open items, blocked ones first, and the `ticked` and `dropped` ones | 30, plus every older one that waits on a person; 40 open and 40 ticked items each |
 | `alog` | A.LOG entries, newest first | 30 |
 | `improve` | IMPROVE entries, newest first, with their `kind` | 30 |
 | `totals` | how many runs, jobs, flows, threads, checklists and entries there are before the bounds | |

@@ -127,20 +127,22 @@ function thread(t, view, id) {
 function checklist(t, view, id) {
   const list = view.snap.checklists.find(one => one.name === id);
   if (!list) return gone(t, "Nothing is open on this checklist any more", null);
-  const items = [...list.open, ...list.ticked.map(i => ({ ...i, done: true }))].sort((a, b) => a.index - b.index);
+  const items = [...list.open, ...list.ticked.map(i => ({ ...i, box: "box-checked" })),
+    ...list.dropped.map(i => ({ ...i, box: "box-dropped" }))].sort((a, b) => a.index - b.index);
+  const left = list.total - list.open.length - list.ticked.length;
   return [
     block(title(t, list.title || list.name, `${list.done} of ${list.total} done`),
       list.repo && facts(t, [["Repo", list.repo], ["Branch", list.branch]])),
     block(v_flex().w_full().gap(8).children(items.map(i => checkItem(t, i))),
-      list.total > items.length && para(t, `And ${list.total - items.length} more`, t.muted)),
+      left > 0 && para(t, `And ${left} more`, t.muted)),
   ];
 }
 
-// The page as it is written: a box for each item, ticked or not.
+// The page as it is written: a box for each item, ticked, dropped or empty.
 const checkItem = (t, i) => h_flex().id(`item-${i.index}`).w_full().gap(6).items_start()
   .child(h_flex().size(18).flex_none().items_center().justify_center()
-    .child(icon(i.done ? "box-checked" : "box", 14).text_color(i.blocked_on ? t.blocked : t.muted)))
-  .child(v_flex().flex_1().min_w(0).child(para(t, i.text, i.done ? t.muted : t.foreground))
+    .child(icon(i.box ?? "box", 14).text_color(i.blocked_on ? t.blocked : t.muted)))
+  .child(v_flex().flex_1().min_w(0).child(para(t, i.box ? `${i.text}${i.box === "box-dropped" ? " (dropped)" : ""}` : i.text, i.box ? t.muted : t.foreground))
     .when(Boolean(i.blocked_on), el => el.child(para(t, `Waiting on ${i.blocked_on}${i.why ? `: ${i.why}` : ""}`, t.muted))));
 
 const gone = (t, what, how) => [block(title(t, what), how && para(t, how, t.muted))];

@@ -152,7 +152,7 @@ func pageLock(path string) (*lockfile.Lock, error) {
 
 // setBranchItem changes only the selected line. Original ordering, line endings
 // and all other Markdown bytes stay intact; legacy Set retains its one-byte write.
-func setBranchItem(l List, it Item, done bool, now time.Time) (Item, bool, error) {
+func setBranchItem(l List, it Item, mark byte, now time.Time) (Item, bool, error) {
 	data, err := os.ReadFile(l.Path)
 	if err != nil {
 		return Item{}, false, err
@@ -174,10 +174,6 @@ func setBranchItem(l List, it Item, done bool, now time.Time) (Item, bool, error
 		line = strings.TrimSuffix(line, "\r")
 	}
 	line, _ = itemMetadata(line)
-	mark := byte(' ')
-	if done {
-		mark = 'x'
-	}
 	changed := []byte(line)
 	changed[int(it.Offset)-start] = mark
 	line = string(changed) + updatedComment(now) + ending
@@ -187,7 +183,8 @@ func setBranchItem(l List, it Item, done bool, now time.Time) (Item, bool, error
 	if err := os.WriteFile(l.Path, out, statefs.File); err != nil {
 		return Item{}, false, err
 	}
-	it.Done, it.Updated = done, now
+	it = it.marked(mark)
+	it.Updated = now
 	return it, true, nil
 }
 
@@ -227,11 +224,11 @@ func Toggle(path string, selected Item, revision [32]byte) (Item, error) {
 	if err != nil {
 		return Item{}, err
 	}
-	if it.String() != selected.String() || it.Done != selected.Done {
+	if it.String() != selected.String() || it.mark() != selected.mark() {
 		return Item{}, errors.New("checklist item changed; press r, then select it again")
 	}
 	if l.Branch != "" {
-		updated, _, err := setBranchItem(l, it, !it.Done, time.Now())
+		updated, _, err := setBranchItem(l, it, it.toggled(), time.Now())
 		return updated, err
 	}
 	// Preserve the historical one-byte behavior for unowned pages.
@@ -239,10 +236,7 @@ func Toggle(path string, selected Item, revision [32]byte) (Item, error) {
 	if err != nil {
 		return Item{}, err
 	}
-	mark := byte(' ')
-	if !it.Done {
-		mark = 'x'
-	}
+	mark := it.toggled()
 	_, err = f.WriteAt([]byte{mark}, it.Offset)
 	closeErr := f.Close()
 	if err != nil {
@@ -251,6 +245,5 @@ func Toggle(path string, selected Item, revision [32]byte) (Item, error) {
 	if closeErr != nil {
 		return Item{}, closeErr
 	}
-	it.Done = !it.Done
-	return it, nil
+	return it.marked(mark), nil
 }

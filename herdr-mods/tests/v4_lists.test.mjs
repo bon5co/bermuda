@@ -4,7 +4,8 @@ import { cx, drawn, key, open, press, settle, snapshot, texts } from "./mod-harn
 
 const icons = view => drawn(view).filter(el => el.kind?.startsWith("svg:")).map(el => el.kind.replace(/.*\//, ""));
 const list = { name: "ship", title: "Ship widget 1.8", done: 1, total: 3, blocked: 1, updated: null,
-  open: [{ index: 3, text: "ship it", blocked_on: "sam" }, { index: 1, text: "build it" }], ticked: [{ index: 2, text: "test it" }] };
+  open: [{ index: 3, text: "ship it", blocked_on: "sam" }, { index: 1, text: "build it" }], ticked: [{ index: 2, text: "test it" }],
+  dropped: [{ index: 4, text: "print it" }] };
 
 test("a checklist is the page: a box for each item in its order, ticked or not", async () => {
   APP.shared = {};
@@ -12,7 +13,8 @@ test("a checklist is the page: a box for each item in its order, ticked or not",
   view.command("checklists", cx);
   const said = texts(view).filter(text => ["build it", "test it", "ship it"].includes(text)).slice(-3);
   assert.deepEqual(said, ["build it", "test it", "ship it"]);
-  assert.deepEqual(icons(view).filter(name => name.startsWith("box")), ["box.svg", "box-checked.svg", "box.svg"]);
+  assert.ok(texts(view).includes("print it (dropped)"));
+  assert.deepEqual(icons(view).filter(name => name.startsWith("box")), ["box.svg", "box-checked.svg", "box.svg", "box-dropped.svg"]);
 });
 
 test("IMPROVE has a tab, and a long lesson is read whole", async () => {
@@ -28,7 +30,7 @@ test("IMPROVE has a tab, and a long lesson is read whole", async () => {
 });
 
 test("a bermuda whose snapshot has neither still works", async () => {
-  const old = snapshot({ checklists: [{ ...list, ticked: undefined }] });
+  const old = snapshot({ checklists: [{ ...list, ticked: undefined, dropped: undefined }] });
   delete old.improve; delete old.totals.improve;
   const view = await open(1200, old);
   press(view, "tab-checklists");
