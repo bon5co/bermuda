@@ -59,12 +59,17 @@ func reportTagBackfill(w io.Writer, n int) {
 // `--pin` is neither: it opens the board in bermuda's own workspace, in the
 // background, and exits. It is what the startup hook runs, so that bermuda has
 // a row in the sidebar before anybody has asked for one.
+//
+// `--json` prints what the board shows and opens nothing: see boardjson.go.
 func boardCmd(argv []string) error {
-	fs, pin := boardFlagSet()
+	fs, opts := boardFlagSet()
 	if err := fs.Parse(argv); err != nil {
 		return err
 	}
-	if *pin {
+	if *opts.asJSON {
+		return boardJSON(context.Background(), os.Stdout)
+	}
+	if *opts.pin {
 		return pinBoard()
 	}
 	if !hasTTY() {

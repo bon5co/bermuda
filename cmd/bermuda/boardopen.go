@@ -64,10 +64,18 @@ func boardPaneFor(paneID, workspace string) herdrcli.PluginPane {
 // boardFlagSet is the board's flags, shared with the test that reads the
 // manifest: the hooks Herdr runs are only ever exercised on somebody else's
 // machine, so what they pass is checked against the command that parses it.
-func boardFlagSet() (*flag.FlagSet, *bool) {
+func boardFlagSet() (*flag.FlagSet, *boardOpts) {
 	fs := flag.NewFlagSet("board", flag.ExitOnError)
-	pin := fs.Bool("pin", false, "open the board in bermuda's workspace, unfocused, and exit")
-	return fs, pin
+	return fs, &boardOpts{
+		pin:    fs.Bool("pin", false, "open the board in bermuda's workspace, unfocused, and exit"),
+		asJSON: fs.Bool("json", false, "print what the board shows as one JSON document, and exit"),
+	}
+}
+
+// boardOpts is what "bermuda board" accepts.
+type boardOpts struct {
+	pin    *bool
+	asJSON *bool
 }
 
 // pinBoard opens the board in bermuda's own workspace, unfocused, once.
