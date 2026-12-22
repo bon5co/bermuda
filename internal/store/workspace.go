@@ -264,8 +264,24 @@ func (s *Store) CloseThread(ctx context.Context, id string, now time.Time) error
 	return nil
 }
 
+// HCWorkspacePrefix is what every workspace id the hc backend hands out starts
+// with ("hc:<space id>", "hc:vs-<slug>"). The store only needs to tell the two
+// backends' ids apart, so it holds the prefix itself rather than importing the
+// package that defines it; internal/herdr.IDPrefix is the same string, and a
+// test pins them together.
+const HCWorkspacePrefix = "hc:"
+
+// isHCWorkspace reports whether a workspace id belongs to the hc backend.
+func isHCWorkspace(id string) bool { return strings.HasPrefix(id, HCWorkspacePrefix) }
+
 // CloseVanishedWorkspaces closes every workspace thread whose workspace herdr no
 // longer reports, and returns the ids it closed.
+//
+// This is the sweep of the Herdr TUI backend, and it only ever considers that
+// backend's workspaces: a thread whose workspace id is the hc backend's
+// ("hc:...") is never closed here, whatever the live list says, because a TUI
+// list cannot contain an hc space and would read every one as gone (S1.5, S2.10).
+// CloseVanishedHCWorkspaces is the same sweep for the other side.
 //
 // A thread with no workspace column is left alone: somebody made it by hand and
 // nothing about herdr's list says anything about whether they are done with it.
@@ -276,6 +292,39 @@ func (s *Store) CloseThread(ctx context.Context, id string, now time.Time) error
 // it would mean one stuck lease stopped every other thread from ever being
 // tidied.
 func (s *Store) CloseVanishedWorkspaces(ctx context.Context, live []string, now time.Time) ([]string, error) {
+	return s.closeVanished(ctx, live, now, func(id string) bool { return !isHCWorkspace(id) })
+}
+
+// CloseVanishedHCWorkspaces is CloseVanishedWorkspaces for the hc backend: it
+// considers only threads whose workspace id starts with "hc:", and leaves every
+// other thread alone, whether made by hand or by the TUI backend (S2.10).
+//
+// live is every hc workspace that exists: the real spaces of herdr-app's layout
+// and bermuda's virtual ones. The caller is responsible for not calling this
+// with a live list it could not read in full.
+func (s *Store) CloseVanishedHCWorkspaces(ctx context.Context, live []string, now time.Time) ([]string, error) {
+	return s.closeVanished(ctx, live, now, isHCWorkspace)
+}
+
+// HCVirtualWorkspacePrefix is what a virtual space's id starts with
+// ("hc:vs-<slug>"). Held here for the same reason as HCWorkspacePrefix;
+// internal/herdr.VirtualSpacePrefix is the same string, and a test pins them.
+const HCVirtualWorkspacePrefix = "hc:vs-"
+
+// FxCloseVanishedHCRealWorkspaces is CloseVanishedHCWorkspaces for a live list
+// that has the real spaces of herdr-app's layout but not bermuda's virtual ones
+// (R3): the record of virtual spaces could not be read. A real space that is
+// not in the list is gone and its thread is closed; a thread of a virtual space
+// ("hc:vs-...") is never considered, because the list says nothing about it.
+func (s *Store) FxCloseVanishedHCRealWorkspaces(ctx context.Context, live []string, now time.Time) ([]string, error) {
+	return s.closeVanished(ctx, live, now, func(id string) bool {
+		return isHCWorkspace(id) && !strings.HasPrefix(id, HCVirtualWorkspacePrefix)
+	})
+}
+
+// closeVanished closes the open threads whose workspace is in scope and not in
+// live.
+func (s *Store) closeVanished(ctx context.Context, live []string, now time.Time, inScope func(workspaceID string) bool) ([]string, error) {
 	alive := make(map[string]bool, len(live))
 	for _, id := range live {
 		if id = strings.TrimSpace(id); id != "" {
@@ -288,7 +337,7 @@ func (s *Store) CloseVanishedWorkspaces(ctx context.Context, live []string, now 
 	}
 	var closed []string
 	for _, t := range open {
-		if t.WorkspaceID == "" || alive[t.WorkspaceID] {
+		if t.WorkspaceID == "" || alive[t.WorkspaceID] || !inScope(t.WorkspaceID) {
 			continue
 		}
 		if err := s.CloseThread(ctx, t.ID, now); err != nil {

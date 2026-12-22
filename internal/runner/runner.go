@@ -13,6 +13,7 @@ package runner
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"os"
@@ -22,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bon5co/bermuda/v3/internal/herdr"
 	"github.com/bon5co/bermuda/v3/internal/herdrcli"
 	"github.com/bon5co/bermuda/v3/internal/statefs"
 )
@@ -119,6 +121,9 @@ type Job struct {
 	// run. Auto-compact is the bound; a job that keeps context without one
 	// ends up spending its window on its own history.
 	KeepContext bool
+	// feAgain marks a flow step that has been started before, so that a terminal its
+	// earlier attempt left under hc is ended before this one is launched (R35).
+	feAgain bool
 }
 
 // persistentAgentName is the stable agent name for a persistent job. It does
@@ -168,6 +173,9 @@ type Run struct {
 	// MetaErr records a failure to label the pane. It is cosmetic and never
 	// changes the run's outcome.
 	MetaErr error
+	// fcNote is what bermuda saw of a park that has more to say than its reason
+	// does: the agent that never reported a status (R24). "" for every other run.
+	fcNote string
 	// transcript is the archived screen text, kept only long enough for
 	// recordPark to look for a usage-limit refusal in it. It never reaches the
 	// outcome: see usageLimitLine.
@@ -320,6 +328,9 @@ func (r *Run) recordPark() {
 		return
 	}
 	note := parkNote(r.ParkReason)
+	if r.fcNote != "" {
+		note = r.fcNote
+	}
 	if limit := r.quotaRefusal(); limit != "" {
 		// An agent that refused on quota attempted no work at all, which is a
 		// different fact about the job than "it ran and wrote nothing" — and
@@ -353,6 +364,9 @@ func (r *Run) Note() string {
 	if r.Err != nil {
 		return "bermuda: " + r.Err.Error()
 	}
+	if r.fcNote != "" {
+		return "bermuda: " + r.fcNote
+	}
 	if limit := r.quotaRefusal(); limit != "" {
 		// The exception to the silence below, and the reason it is one: this is
 		// not a restatement of the ParkReason but a different fact — the agent
@@ -382,13 +396,17 @@ func (r *Run) quotaRefusal() string {
 
 // Runner executes jobs against a herdr server.
 type Runner struct {
-	Herdr *herdrcli.Client
+	// Herdr is whichever backend this process selected (herdr.Select). The TUI
+	// client satisfies it, so a bare *herdrcli.Client can still be assigned.
+	Herdr herdr.Backend
 	// StateDir holds per-run directories. It is bermuda's own state directory,
 	// not herdr's: the command layer resolves it and deliberately ignores
 	// HERDR_PLUGIN_STATE_DIR, because the scheduler runs with no herdr server
 	// at all and a plugin pane must not end up on a second database.
 	StateDir string
-	// StartTimeout bounds waiting for the agent to become interactive.
+	// StartTimeout bounds waiting for the agent to become interactive: the launch,
+	// and under hc the wait for the agent's first status before anything is typed
+	// into it (R24). Zero means the default.
 	StartTimeout time.Duration
 	// ResultPoll is how often a lost agent's run directory is re-checked for
 	// result.json. Zero means the default.
@@ -397,11 +415,22 @@ type Runner struct {
 	// own. A job with a timeout is bounded by its timeout instead. Zero means
 	// the default.
 	ResultGrace time.Duration
+	// OnLaunch, when set, is called once the run has an agent: right after the
+	// backend's Launch returned (or, for a persistent job, once the live agent
+	// it will reuse was found), before the first prompt is sent. run.TabID,
+	// run.PaneID and run.AgentName are set. The caller persists them there, so a
+	// supervisor that dies while the agent is still working leaves a row that
+	// says where the agent is (R10); without it those fields are only written
+	// when the run finishes, which is the one moment a killed supervisor never
+	// reaches. It must not fail the run: it returns nothing.
+	OnLaunch func(ctx context.Context, run *Run)
 }
 
 const (
 	defaultResultPoll  = 2 * time.Second
 	defaultResultGrace = 15 * time.Minute
+	// fcDefaultStartTimeout is StartTimeout when none is set.
+	fcDefaultStartTimeout = 60 * time.Second
 )
 
 // resultContract is appended to every prompt. The result file is the only
@@ -457,7 +486,20 @@ func (r *Runner) ExecuteIn(ctx context.Context, job Job, runID, runDir string) (
 		// Reuse the live agent when it is still there and free. A blocked
 		// agent is deliberately not reused: it is waiting on a human, and
 		// prompting it would answer its question with the next job prompt.
-		if ag, err := r.Herdr.AgentGet(ctx, run.AgentName); err == nil {
+		ag, err := r.fcFindPersistent(ctx, run.AgentName)
+		if err != nil && fcOnHC(r.Herdr) && !herdrcli.Code(err, herdr.CodeAgentGone) {
+			// Nobody knows whether the agent is there, which is not the same as its
+			// being gone: a launch now would fail on its name if it is.
+			return run, run.fail(fmt.Errorf("look up agent: %w", err))
+		}
+		if err == nil && fxHCFinished(ag) {
+			// R6 (S3.2, S3.6): the agent's terminal under hc has finished, so there
+			// is nothing to reuse and nothing to /clear. Remove what is left of it
+			// and fall through to a fresh launch under the same name.
+			if err := r.fxDropFinished(ctx, ag); err != nil {
+				return run, run.fail(err)
+			}
+		} else if err == nil {
 			switch ag.AgentStatus {
 			case herdrcli.StatusBlocked:
 				run.Outcome, run.ParkReason = OutcomeParked, ParkBlocked
@@ -467,14 +509,27 @@ func (r *Runner) ExecuteIn(ctx context.Context, job Job, runID, runDir string) (
 				return run, nil
 			default:
 				run.TabID, run.PaneID = ag.TabID, ag.PaneID
+				r.fxLaunched(ctx, run)
 				// A job that keeps context is deliberately not cleared: its
 				// whole point is that this run can see what the last one did.
-				if !job.KeepContext {
-					if err := r.clearAgent(ctx, run.AgentName); err != nil {
-						return run, run.fail(fmt.Errorf("clear agent: %w", err))
-					}
+				if job.KeepContext {
+					return r.promptAndClassify(ctx, run, job, runDir)
 				}
-				return r.promptAndClassify(ctx, run, job, runDir)
+				// /clear is the first thing this run types, so it is what waits for
+				// an agent that has not reported a status (R24).
+				submit, err := r.fcAwaitStart(ctx, run.AgentName)
+				if err != nil {
+					return r.fcFinishUnprompted(ctx, run, job, runDir, err)
+				}
+				if err := r.clearAgent(ctx, run.AgentName, submit); err != nil {
+					if status, refused := faRefusedPrompt(err); refused {
+						// The agent went to a dialog, or ended, since it was looked
+						// at. Prompting it uncleared is no way on from there.
+						return r.faFinish(ctx, run, job, runDir, status, nil)
+					}
+					return run, run.fail(fmt.Errorf("clear agent: %w", err))
+				}
+				return r.fcPromptAndClassify(ctx, run, job, runDir, r.fcSubmitTo(run.AgentName))
 			}
 		}
 	}
@@ -483,33 +538,102 @@ func (r *Runner) ExecuteIn(ctx context.Context, job Job, runID, runDir string) (
 	if err != nil {
 		return run, run.fail(fmt.Errorf("ensure workspace: %w", err))
 	}
+	if job.feAgain {
+		if err := r.feEndEarlier(ctx, runID, run.AgentName); err != nil {
+			return run, run.fail(err)
+		}
+	}
 
 	env := map[string]string{"BERMUDA_RUN_DIR": runDir, "BERMUDA_JOB_ID": job.ID}
 	for k, v := range job.Env {
 		env[k] = v
 	}
 
-	pane, err := r.Herdr.TabCreate(ctx, spaceID, job.ID, job.CWD, env)
-	if err != nil {
-		return run, run.fail(fmt.Errorf("create tab: %w", err))
-	}
-	run.TabID, run.PaneID = pane.TabID, pane.PaneID
-
-	startTimeout := r.StartTimeout
-	if startTimeout == 0 {
-		startTimeout = 60 * time.Second
-	}
 	job.AgentArgs = withRunDirAccess(job.Kind, job.AgentArgs, runDir)
-	if err := r.startAgent(ctx, run, job, pane.PaneID, startTimeout); err != nil {
-		// The agent never ran, so there is nothing here for a human to attend
-		// to. Reclaim the tab rather than leaking one per failed start.
-		if closeErr := r.Herdr.TabClose(ctx, run.TabID); closeErr == nil {
-			run.TabID = ""
-		}
-		return run, run.fail(fmt.Errorf("start agent: %w", err))
+	// One call opens the tab and starts the agent in it: how the backend gets
+	// there (a tab, a shell prompt, an agent start; or one headless terminal) is
+	// its own business. A Launched comes back whenever a tab exists, including
+	// when the start then failed, and the error already says which stage failed.
+	launched, err := r.Herdr.Launch(ctx, herdr.LaunchSpec{
+		WorkspaceID: spaceID,
+		TabLabel:    job.ID,
+		CWD:         job.CWD,
+		Env:         env,
+		AgentName:   run.AgentName,
+		Kind:        job.Kind,
+		AgentArgs:   job.AgentArgs,
+		RunID:       runID,
+		JobID:       job.ID,
+		Timeout:     r.fcStartTimeout(),
+	})
+	if launched != nil {
+		run.TabID, run.PaneID = launched.TabID, launched.PaneID
 	}
+	if err != nil {
+		if launched != nil {
+			// The agent never ran, so there is nothing here for a human to attend
+			// to. Reclaim the tab rather than leaking one per failed start.
+			closeCtx, cancel := faCloseContext(ctx, run.TabID)
+			if closeErr := r.Herdr.TabClose(closeCtx, run.TabID); closeErr == nil {
+				run.TabID = ""
+			}
+			cancel()
+		}
+		return run, run.fail(err)
+	}
+	r.fxLaunched(ctx, run)
 
 	return r.promptAndClassify(ctx, run, job, runDir)
+}
+
+// fxLaunched hands the run to OnLaunch (R10), if there is one.
+func (r *Runner) fxLaunched(ctx context.Context, run *Run) {
+	if r.OnLaunch != nil && run.TabID != "" {
+		r.OnLaunch(ctx, run)
+	}
+}
+
+// fxHCFinished reports whether a persistent agent's terminal under the hc
+// backend has finished (R6). AgentGet maps a finished terminal to StatusDone,
+// and so it does a live terminal whose agent reports state "done"; only the
+// first is gone. InteractiveReady is what tells them apart: the hc backend sets
+// it for a live terminal that reports a status, so a done agent that is not
+// interactive-ready is a terminal that is no longer live. A live one that is done
+// is reused like any idle one, with its conversation (KeepContext) intact. The
+// TUI backend never produces an hc: id, so its behaviour is not touched.
+func fxHCFinished(ag *herdrcli.Agent) bool {
+	return ag != nil && ag.AgentStatus == herdrcli.StatusDone &&
+		herdr.IsHCID(ag.PaneID) && !ag.InteractiveReady
+}
+
+// fxDropFinished removes a finished persistent terminal so that a fresh one can
+// be launched under its name (R6). The backend only removes a terminal bermuda
+// started (S3.10); one it did not start is left alone, and the launch goes ahead
+// anyway, because hc names are unique among live terminals only and a finished
+// one holds nothing.
+func (r *Runner) fxDropFinished(ctx context.Context, ag *herdrcli.Agent) error {
+	id := ag.TabID
+	if id == "" {
+		id = ag.PaneID
+	}
+	if err := r.Herdr.TabClose(ctx, id); err != nil && !errors.Is(err, herdr.ErrNotOwned) {
+		return fmt.Errorf("remove finished agent %s: %w", id, err)
+	}
+	return nil
+}
+
+// faCloseTimeout bounds closing a terminal whose launch was cut.
+const faCloseTimeout = 30 * time.Second
+
+// faCloseContext is the context to close a failed launch's tab under. Under hc the
+// launch may have failed because ctx ended, and the terminal it had already started
+// is still there to be closed (R23), which a dead context could not do. The TUI
+// backend's close keeps the caller's context, as it always had (S1.6).
+func faCloseContext(ctx context.Context, tabID string) (context.Context, context.CancelFunc) {
+	if !herdr.IsHCID(tabID) {
+		return ctx, func() {}
+	}
+	return context.WithTimeout(context.WithoutCancel(ctx), faCloseTimeout)
 }
 
 // tagPane makes a run legible in Herdr's own agents list.
@@ -543,7 +667,17 @@ func (r *Runner) tagPane(ctx context.Context, run *Run, job Job, phase string) {
 // promptAndClassify submits the prompt, archives the transcript, decides the
 // outcome, and reclaims the tab when the run finished cleanly. It is shared by
 // fresh runs and by persistent agents being prompted again.
+//
+// The prompt is the first thing the run types into the agent, so under hc it waits
+// for the agent to have reported a status (R24).
 func (r *Runner) promptAndClassify(ctx context.Context, run *Run, job Job, runDir string) (*Run, error) {
+	return r.fcPromptAndClassify(ctx, run, job, runDir, nil)
+}
+
+// fcPromptAndClassify is promptAndClassify for a run that may already have typed
+// something: submit is then how the prompt is typed, and nothing is waited for. nil
+// means the prompt is the first.
+func (r *Runner) fcPromptAndClassify(ctx context.Context, run *Run, job Job, runDir string, submit fcSubmit) (*Run, error) {
 	// The submitted text is always one short line pointing at a file.
 	// Submitting the job prompt directly does not scale: real prompts are long
 	// and multi-line, and anything multi-line trips the agent's bracketed-paste
@@ -565,8 +699,22 @@ func (r *Runner) promptAndClassify(ctx context.Context, run *Run, job Job, runDi
 	}
 	pointer := fmt.Sprintf("Read the file %s and do exactly what it says.", promptPath)
 
+	if submit == nil {
+		var err error
+		if submit, err = r.fcAwaitStart(ctx, run.AgentName); err != nil {
+			return r.fcFinishUnprompted(ctx, run, job, runDir, err)
+		}
+	}
+
+	// The job's budget starts here: getting the agent up is not the job's time, as it
+	// is not when the TUI backend's launch does it.
 	deadline := r.resultDeadline(job)
-	status, promptErr := r.prompt(ctx, run.AgentName, pointer, job.Timeout)
+	status, promptErr := r.prompt(ctx, run.AgentName, pointer, job.Timeout, submit)
+	if refused, ok := faRefusedPrompt(promptErr); ok {
+		// Nothing was typed and nothing was lost sight of: hc said what state the
+		// agent is in, and no result can come of waiting on it (R19).
+		return r.faFinish(ctx, run, job, runDir, refused, nil)
+	}
 	run.Status = status
 
 	// The wait ended without bermuda having watched the agent settle. Whatever
@@ -582,7 +730,7 @@ func (r *Runner) promptAndClassify(ctx context.Context, run *Run, job Job, runDi
 	// resultless at the moment we went blind.
 	if lostSight(promptErr) {
 		r.awaitResult(ctx, runDir, deadline)
-	} else if promptErr == nil && status == herdrcli.StatusIdle {
+	} else if promptErr == nil && (status == herdrcli.StatusIdle || faMayBeLive(run, status)) {
 		// Idle is the end of a turn, not of a run. An agent that ends its
 		// turn waiting on a background task is re-invoked when that task
 		// exits, and goes on to finish. Parking it here handed a live agent
@@ -592,6 +740,14 @@ func (r *Runner) promptAndClassify(ctx context.Context, run *Run, job Job, runDi
 		run.Status = r.watchIdle(ctx, run.AgentName, runDir, deadline)
 		status = run.Status
 	}
+	return r.faFinish(ctx, run, job, runDir, status, promptErr)
+}
+
+// faFinish ends a run whose agent will not be waited for any longer: it archives
+// the transcript, decides the outcome, and reclaims the tab when the run finished
+// cleanly. status is the agent's last, promptErr what ended the prompt's wait.
+func (r *Runner) faFinish(ctx context.Context, run *Run, job Job, runDir string, status herdrcli.AgentStatus, promptErr error) (*Run, error) {
+	run.Status = status
 
 	// Archive the transcript for humans regardless of outcome. It is never read
 	// for the outcome — result.json remains the sole authority — and the one
@@ -650,12 +806,12 @@ func withRunDirAccess(kind string, args []string, runDir string) []string {
 // Without this, every run on a persistent agent inherits the previous run's
 // conversation: the agent starts each job already primed with unrelated work,
 // which both wastes context and lets one job's assumptions leak into another.
-func (r *Runner) clearAgent(ctx context.Context, agent string) error {
+func (r *Runner) clearAgent(ctx context.Context, agent string, submit fcSubmit) error {
 	// /clear is submitted as an ordinary prompt because it is typed into the
 	// same input. It is a local command, so the agent settles immediately
 	// rather than working; a short timeout keeps a wedged agent from stalling
 	// the run.
-	if _, err := r.prompt(ctx, agent, "/clear", 30*time.Second); err != nil {
+	if _, err := r.prompt(ctx, agent, "/clear", 30*time.Second, submit); err != nil {
 		if herdrcli.Code(err, "timeout") || herdrcli.Code(err, "agent_prompt_stalled") {
 			// The agent did not report a state change for a command that does
 			// no work. Treat the context as cleared rather than failing the
@@ -665,6 +821,99 @@ func (r *Runner) clearAgent(ctx context.Context, agent string) error {
 		return err
 	}
 	return nil
+}
+
+// faRefusedPrompt reports the state of an agent that would not take a prompt, when
+// that is what err is (R19): hc refuses to type into an agent sitting at a dialog,
+// where the text would answer it, and into a terminal whose program has ended, and
+// says which. Both are what the wait after a prompt could have ended with, and mean
+// the same here. Only the hc backend returns such errors.
+func faRefusedPrompt(err error) (herdrcli.AgentStatus, bool) {
+	switch {
+	case herdr.IsKind(err, "blocked"):
+		return herdrcli.StatusBlocked, true
+	case herdr.IsKind(err, "finished"):
+		return herdrcli.StatusDone, true
+	}
+	return herdrcli.StatusUnknown, false
+}
+
+// faMayBeLive reports whether status "done" leaves open that the agent is still
+// there (R16). On the TUI backend it does not: done is a session that exited. An
+// agent under hc reports done at the end of any turn nobody was watching, which for
+// a headless run is every turn, and so does a terminal that has finished;
+// watchIdle tells the two apart.
+func faMayBeLive(run *Run, status herdrcli.AgentStatus) bool {
+	return status == herdrcli.StatusDone && herdr.IsHCID(run.PaneID)
+}
+
+// faResumer is a backend that can tell whether an agent has begun on a prompt it
+// had reported as stalled (herdr.HC). The TUI backend's stall is settled with
+// AgentGet instead.
+type faResumer interface {
+	FaPromptResume(ctx context.Context, target string, stalled error, timeout time.Duration) (herdrcli.AgentStatus, error)
+}
+
+// fcSubmit types one prompt into an agent and waits for its turn to settle:
+// Backend.AgentPrompt, with the agent already chosen.
+type fcSubmit func(ctx context.Context, text string, timeout time.Duration) (herdrcli.AgentStatus, error)
+
+// fcSubmitTo is the plain one.
+func (r *Runner) fcSubmitTo(agent string) fcSubmit {
+	return func(ctx context.Context, text string, timeout time.Duration) (herdrcli.AgentStatus, error) {
+		return r.Herdr.AgentPrompt(ctx, agent, text, timeout)
+	}
+}
+
+// fcStarter is a backend whose launch does not wait for the agent to come up
+// (herdr.HC). The TUI backend's does: "herdr agent start" returns once the agent is
+// interactive, and fails when it stops at a dialog instead.
+type fcStarter interface {
+	FcAwaitStart(ctx context.Context, target string, timeout time.Duration) (*herdr.FcStarted, error)
+	FcPromptStarted(ctx context.Context, started *herdr.FcStarted, text string, timeout time.Duration) (herdrcli.AgentStatus, error)
+}
+
+// fcAwaitStart makes sure there is an agent to type into before a run types
+// anything (R24), and returns how to submit that first prompt. The backend submits
+// it from the look that saw the agent, so an agent that is up is not looked at twice.
+func (r *Runner) fcAwaitStart(ctx context.Context, agent string) (fcSubmit, error) {
+	starter, ok := r.Herdr.(fcStarter)
+	if !ok {
+		return r.fcSubmitTo(agent), nil
+	}
+	started, err := starter.FcAwaitStart(ctx, agent, r.fcStartTimeout())
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context, text string, timeout time.Duration) (herdrcli.AgentStatus, error) {
+		return starter.FcPromptStarted(ctx, started, text, timeout)
+	}, nil
+}
+
+func (r *Runner) fcStartTimeout() time.Duration {
+	if r.StartTimeout == 0 {
+		return fcDefaultStartTimeout
+	}
+	return r.StartTimeout
+}
+
+// fcFinishUnprompted ends a run whose agent was never typed anything, err being why
+// fcAwaitStart gave up. Nobody told the agent what to do, so no result can come of
+// waiting for one, whatever is left of the job's budget.
+//
+// A silent agent parks blocked: only a person can answer the dialog it is at, and
+// its terminal stays open for that. One that ended is a finished terminal like any
+// other (R19). Anything else is bermuda not having been able to look.
+func (r *Runner) fcFinishUnprompted(ctx context.Context, run *Run, job Job, runDir string, err error) (*Run, error) {
+	var not *herdr.FcNotStarted
+	switch {
+	case !errors.As(err, &not):
+		return r.faFinish(ctx, run, job, runDir, herdrcli.StatusUnknown, err)
+	case not.Finished:
+		return r.faFinish(ctx, run, job, runDir, herdrcli.StatusDone, nil)
+	}
+	run.fcNote = not.Error()
+	return r.faFinish(ctx, run, job, runDir, herdrcli.StatusBlocked, nil)
 }
 
 // promptAttempts bounds resubmission when an agent swallows the first prompt.
@@ -677,14 +926,34 @@ const promptAttempts = 3
 // agent_prompt_stalled and the input box is left empty. Resubmitting is safe
 // only when the agent is still not working — if it did start, the prompt did
 // land and we must wait rather than send it twice.
-func (r *Runner) prompt(ctx context.Context, agent, text string, timeout time.Duration) (herdrcli.AgentStatus, error) {
+//
+// submit makes the first attempt; the others are plain ones.
+func (r *Runner) prompt(ctx context.Context, agent, text string, timeout time.Duration, submit fcSubmit) (herdrcli.AgentStatus, error) {
 	var lastErr error
 	for attempt := 0; attempt < promptAttempts; attempt++ {
-		status, err := r.Herdr.AgentPrompt(ctx, agent, text, timeout)
+		status, err := submit(ctx, text, timeout)
+		submit = r.fcSubmitTo(agent)
 		if err == nil || !herdrcli.Code(err, "agent_prompt_stalled") {
 			return status, err
 		}
 		lastErr = err
+
+		if resumer, ok := r.Herdr.(faResumer); ok {
+			// The pause comes before the question here: what matters is whether the
+			// agent has begun by the time the prompt would be typed again. A status
+			// is not enough to tell (R19): a short turn may have come and gone, and
+			// an agent at work may never have been given the prompt.
+			select {
+			case <-ctx.Done():
+				return herdrcli.StatusUnknown, ctx.Err()
+			case <-time.After(2 * time.Second):
+			}
+			status, err := resumer.FaPromptResume(ctx, agent, err, timeout)
+			if !herdrcli.Code(err, "agent_prompt_stalled") {
+				return status, err
+			}
+			continue
+		}
 
 		ag, getErr := r.Herdr.AgentGet(ctx, agent)
 		if getErr == nil && ag.AgentStatus == herdrcli.StatusWorking {
@@ -706,39 +975,6 @@ func (r *Runner) prompt(ctx context.Context, agent, text string, timeout time.Du
 		}
 	}
 	return herdrcli.StatusUnknown, lastErr
-}
-
-// startAgent waits for the pane's shell prompt and starts the agent, retrying
-// while herdr still considers the pane busy.
-//
-// Shell readiness and agent-start readiness are decided by different parts of
-// herdr, so a pane can look idle to process-info and still be rejected as
-// agent_pane_busy for a moment afterwards.
-func (r *Runner) startAgent(ctx context.Context, run *Run, job Job, paneID string, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	if err := r.Herdr.WaitShellPrompt(ctx, paneID, timeout); err != nil {
-		return err
-	}
-	var lastErr error
-	for attempt := 0; ; attempt++ {
-		remaining := time.Until(deadline)
-		if remaining <= 0 {
-			return fmt.Errorf("agent did not start within %s: %w", timeout, lastErr)
-		}
-		_, err := r.Herdr.AgentStart(ctx, run.AgentName, job.Kind, paneID, remaining, job.AgentArgs...)
-		if err == nil {
-			return nil
-		}
-		if !herdrcli.Code(err, "agent_pane_busy") {
-			return err
-		}
-		lastErr = err
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(300 * time.Millisecond):
-		}
-	}
 }
 
 // lostSight reports whether a prompt wait ended by bermuda losing track of the
@@ -802,7 +1038,8 @@ func (r *Runner) awaitResult(ctx context.Context, runDir string, deadline time.T
 // the deadline passes. It returns the agent's last observed status.
 //
 // Only two observations end the watch early. "done" means the session exited,
-// so nothing more can be written. "blocked" means the agent went back to work
+// so nothing more can be written (except from a live agent under hc, where it is
+// one more word for idle: R16). "blocked" means the agent went back to work
 // and is now waiting on a human, which is its own park reason. An idle or
 // working agent is still alive and may yet finish; so may one herdr briefly
 // fails to report, so a failed lookup keeps watching the file rather than
@@ -824,7 +1061,8 @@ func (r *Runner) watchIdle(ctx context.Context, agent, runDir string, deadline t
 		cancel()
 		if err == nil {
 			last = ag.AgentStatus
-			if last == herdrcli.StatusDone || last == herdrcli.StatusBlocked {
+			ended := last == herdrcli.StatusDone && (!herdr.IsHCID(ag.PaneID) || fxHCFinished(ag))
+			if ended || last == herdrcli.StatusBlocked {
 				return last
 			}
 		}
@@ -959,10 +1197,24 @@ func (r *Runner) ensureWorkspace(ctx context.Context, cwd string) (*herdrcli.Wor
 // space is where the run is *legible* — it decides which thread the agents in it
 // share — and a run refused because its window was closed would make a
 // coordination convenience into the thing that stops the work.
+//
+// Under hc only the answer that there is no such space means that it has gone (R32).
+// Its terminals carry the space as a label, which is how closing the space ends them,
+// so a run put elsewhere because of one failed look would outlive its flow. The look
+// is made again, and if there is still no answer the run fails with the reason.
 func (r *Runner) spaceFor(ctx context.Context, job Job) (string, error) {
 	if id := strings.TrimSpace(job.WorkspaceID); id != "" {
-		if ws, err := r.Herdr.WorkspaceGet(ctx, id); err == nil && ws != nil {
+		get := func() (*herdrcli.Workspace, error) { return r.Herdr.WorkspaceGet(ctx, id) }
+		strict := herdr.IsHCID(id) && fcOnHC(r.Herdr)
+		if strict {
+			get = fcAnswered(ctx, herdr.CodeWorkspaceGone, get)
+		}
+		ws, err := get()
+		if err == nil && ws != nil {
 			return ws.WorkspaceID, nil
+		}
+		if strict && err != nil && !herdrcli.Code(err, herdr.CodeWorkspaceGone) {
+			return "", fmt.Errorf("look up space %s: %w", id, err)
 		}
 	}
 	ws, err := r.ensureWorkspace(ctx, job.CWD)
@@ -970,4 +1222,53 @@ func (r *Runner) spaceFor(ctx context.Context, job Job) (string, error) {
 		return "", err
 	}
 	return ws.WorkspaceID, nil
+}
+
+// fcFindPersistent looks for a persistent job's agent. Under hc a look that failed is
+// made again, for the same reason as in spaceFor: only the "gone" class says that
+// there is no agent to reuse.
+func (r *Runner) fcFindPersistent(ctx context.Context, agent string) (*herdrcli.Agent, error) {
+	get := func() (*herdrcli.Agent, error) { return r.Herdr.AgentGet(ctx, agent) }
+	if fcOnHC(r.Herdr) {
+		get = fcAnswered(ctx, herdr.CodeAgentGone, get)
+	}
+	return get()
+}
+
+// fcOnHC reports whether the backend is hc. It asks by method, as EnsureWorkspace
+// does and for the same reason.
+func fcOnHC(h herdr.Backend) bool {
+	_, ok := h.(runSpaceEnsurer)
+	return ok
+}
+
+// fcLookFor is how long a look at hc that fails is made again, and fcLookEvery the
+// pause between two. Variables so that a test can shrink them.
+var (
+	fcLookFor   = 5 * time.Second
+	fcLookEvery = 250 * time.Millisecond
+)
+
+// fcAnswered makes a look repeat itself until it has an answer: a result, or the
+// error class gone, which says that the thing does not exist. Any other error says
+// nothing about it (R32). The look is made at least twice, because a single one that
+// hangs can use up fcLookFor on its own; the last error is returned.
+func fcAnswered[T any](ctx context.Context, gone string, look func() (T, error)) func() (T, error) {
+	return func() (T, error) {
+		start := time.Now()
+		for made := 1; ; made++ {
+			v, err := look()
+			if err == nil || herdrcli.Code(err, gone) || ctx.Err() != nil {
+				return v, err
+			}
+			if made > 1 && time.Since(start)+fcLookEvery > fcLookFor {
+				return v, err
+			}
+			select {
+			case <-ctx.Done():
+				return v, ctx.Err()
+			case <-time.After(fcLookEvery):
+			}
+		}
+	}
 }

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/herdrcli"
+	"github.com/bon5co/bermuda/v3/internal/herdr"
 	"github.com/bon5co/bermuda/v3/internal/store"
 )
 
@@ -37,14 +37,17 @@ const workspaceLookupTimeout = 2 * time.Second
 // cron, for a bare shell, and for a machine with no herdr at all.
 var currentWorkspace = func(ctx context.Context) (id, label string) {
 	pane := strings.TrimSpace(os.Getenv("HERDR_PANE_ID"))
-	if pane == "" {
+	if pane == "" && strings.TrimSpace(os.Getenv("HC_TERMINAL_ID")) == "" {
 		return "", ""
 	}
 	ctx, cancel := context.WithTimeout(ctx, workspaceLookupTimeout)
 	defer cancel()
 
-	c := herdrcli.New()
-	if c == nil {
+	c := hrdBackend()
+	if c.Name() == herdr.NameHC {
+		return thrCurrentSpace(ctx, c)
+	}
+	if pane == "" {
 		return "", ""
 	}
 	panes, err := c.PaneList(ctx, "")
@@ -70,6 +73,30 @@ var currentWorkspace = func(ctx context.Context) (id, label string) {
 				break
 			}
 		}
+	}
+	return id, label
+}
+
+// thrSpaceSource is what the hc backend answers the thread commands with beyond
+// the Backend interface (hc_threads.go): the space of a terminal, and every space
+// there is, virtual ones included.
+type thrSpaceSource interface {
+	ThrCurrentSpace(ctx context.Context, terminal string) (id, label string, err error)
+	ThrLiveSpaces(ctx context.Context) (herdr.ThrSpaces, error)
+}
+
+// thrCurrentSpace is currentWorkspace under herdr-core (S2.2, S2.3): the space
+// of the speaker's own terminal, hc:$HC_TERMINAL_ID. No terminal, no space, or any
+// failure of hc is "no space", and the caller uses global like everywhere else.
+func thrCurrentSpace(ctx context.Context, c herdr.Backend) (id, label string) {
+	self := herdr.SelfID(herdr.NameHC)
+	src, ok := c.(thrSpaceSource)
+	if self == "" || !ok {
+		return "", ""
+	}
+	id, label, err := src.ThrCurrentSpace(ctx, self)
+	if err != nil {
+		return "", ""
 	}
 	return id, label
 }
@@ -104,12 +131,21 @@ func workspaceThread(ctx context.Context) string {
 // that falls back to workspace ids is better than one that refuses to print.
 func workspaceLabels(ctx context.Context) map[string]string {
 	out := map[string]string{}
-	c := herdrcli.New()
-	if c == nil {
-		return out
-	}
+	c := hrdBackend()
 	ctx, cancel := context.WithTimeout(ctx, workspaceLookupTimeout)
 	defer cancel()
+	if src, ok := c.(thrSpaceSource); ok {
+		// Under hc the display name of a space is the one herdr-app shows (S2.3,
+		// R14), and a virtual space's is in bermuda's own record (S4.3).
+		// ThrLiveSpaces reads both, so the column does not depend on the half of
+		// WorkspaceList another slice owns.
+		if live, err := src.ThrLiveSpaces(ctx); err == nil {
+			for _, w := range live.All() {
+				out[w.WorkspaceID] = w.Label
+			}
+		}
+		return out
+	}
 	spaces, err := c.WorkspaceList(ctx)
 	if err != nil {
 		return out

@@ -13,7 +13,7 @@ import (
 
 	"github.com/bon5co/bermuda/v3/internal/checklist"
 	"github.com/bon5co/bermuda/v3/internal/flow"
-	"github.com/bon5co/bermuda/v3/internal/herdrcli"
+	"github.com/bon5co/bermuda/v3/internal/herdr"
 	"github.com/bon5co/bermuda/v3/internal/runner"
 	"github.com/bon5co/bermuda/v3/internal/store"
 )
@@ -26,7 +26,7 @@ import (
 
 func flowCmd(argv []string) error {
 	if len(argv) == 0 {
-		return errors.New("usage: bermuda flow <new|list|show|edit|rm|run|status|resume>")
+		return errors.New("usage: bermuda flow <new|list|show|edit|rm|run|status|resume|close>")
 	}
 	switch argv[0] {
 	case "new":
@@ -45,6 +45,8 @@ func flowCmd(argv []string) error {
 		return flowStatus(argv[1:])
 	case "resume":
 		return flowResume(argv[1:])
+	case "close":
+		return flowClose(argv[1:])
 	default:
 		return fmt.Errorf("unknown flow subcommand %q", argv[0])
 	}
@@ -210,6 +212,39 @@ func flowResume(argv []string) error {
 	return nil
 }
 
+// flowClose closes the space a parked run left open (R15).
+//
+// It is what closing the window is to a person in the herdr TUI: the
+// acknowledgement that somebody has looked. Under hc the space is bermuda's own
+// record and no window shows it, so there is no gesture to make and this is the
+// only way; under the TUI it does what closing the workspace by hand does.
+//
+// The run itself is not touched. It stays parked with its verdict, and resuming
+// it afterwards opens a fresh space, as it does when a space went any other way.
+func flowClose(argv []string) error {
+	if len(argv) != 1 || strings.HasPrefix(argv[0], "-") {
+		return errors.New("usage: bermuda flow close <run>")
+	}
+	s, err := openStore()
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+
+	ctx := context.Background()
+	rec, err := s.Run(ctx, argv[0])
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(rec.Flow) == "" {
+		return fmt.Errorf("run %s is not a flow run; it has no space to close", rec.ID)
+	}
+	if rec.Outcome == store.StepRunning {
+		return fmt.Errorf("run %s is still running; closing its space would end the step it is on", rec.ID)
+	}
+	return fbCloseRunSpace(ctx, s, hrdBackend(), *rec, os.Stdout)
+}
+
 // flowStatus prints one run step by step: what each was, how it went, and
 // how long it took.
 func flowStatus(argv []string) error {
@@ -264,7 +299,13 @@ func flowStatus(argv []string) error {
 	// human can look at it, and closing that space is how they say they have —
 	// which is impossible to act on if nothing names the space.
 	if sp := strings.TrimSpace(rec.Space); sp != "" && rec.Outcome == "parked" {
-		fmt.Fprintf(w, "space\t%s (close it to acknowledge this run)\n", sp)
+		if herdr.IsVirtualSpaceID(sp) {
+			// Bermuda's own space under hc: no window shows it, so there is nothing
+			// to close by hand (R15).
+			fmt.Fprintf(w, "space\t%s (bermuda flow close %s to acknowledge this run)\n", sp, rec.ID)
+		} else {
+			fmt.Fprintf(w, "space\t%s (close it to acknowledge this run)\n", sp)
+		}
 	}
 	if err := w.Flush(); err != nil {
 		return err
@@ -319,6 +360,16 @@ func runFlow(ctx context.Context, s *store.Store, j store.Job, rec store.Run, op
 	if err != nil {
 		return nil, err
 	}
+	r := &runner.Runner{Herdr: hrdBackend(), StateDir: stateDir()}
+	// A resume that is refused leaves everything as it was: the row, the space and its
+	// name, and the terminals (R38, R35). A run that is only starting has nothing here
+	// to be refused for.
+	if err := feOtherBackend(r.Herdr, rec, "resume"); err != nil {
+		return nil, err
+	}
+	if err := r.FeResumable(ctx, j, def, rec.ID, rec.RunDir); err != nil {
+		return nil, fmt.Errorf("run %s was not resumed: %w", rec.ID, err)
+	}
 	// Declare every step before any of them runs, so a flow that dies at
 	// step one still says it had four.
 	if err := s.SeedRunSteps(ctx, rec.ID, def.Steps); err != nil {
@@ -333,14 +384,17 @@ func runFlow(ctx context.Context, s *store.Store, j store.Job, rec store.Run, op
 	// reuses the one it recorded, which is how the second half of a run ends up in
 	// the same conversation as the first.
 	resumed := strings.TrimSpace(rec.Space) != ""
-	space := openFlowSpace(ctx, s, def, &rec, j.CWD)
+	space, err := fdFlowSpace(ctx, s, def, &rec, j.CWD)
+	if err != nil {
+		// Before the row is changed: the run is still parked as it was (R32).
+		return nil, err
+	}
 	rec.Outcome, rec.ParkReason, rec.EndedAt = "running", "", nil
 	if err := s.PutRun(ctx, rec); err != nil {
 		return nil, fmt.Errorf("record run start: %w", err)
 	}
 	briefFlowSpace(ctx, s, space, def, rec, resumed)
 
-	r := &runner.Runner{Herdr: herdrcli.New(), StateDir: stateDir()}
 	w := &runner.Flow{
 		Launch: r.ExecuteIn,
 		Space:  space,

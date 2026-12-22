@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/bon5co/bermuda/v3/internal/herdr"
 	"github.com/bon5co/bermuda/v3/internal/herdrcli"
 	"github.com/bon5co/bermuda/v3/internal/lockfile"
 	"github.com/bon5co/bermuda/v3/internal/statefs"
@@ -55,9 +56,27 @@ func workspaceLock(stateDir string) string {
 // couple of herdr round trips, not a queue.
 const lockWait = 3 * time.Second
 
+// runSpaceEnsurer is a backend whose own space is a virtual one: a record in
+// herdr-core's bermuda-spaces document rather than a window space (S3.2b). Only
+// the hc backend is one; asking by method rather than by name keeps a test
+// double that embeds a nil herdr.Backend from being called on a method it never
+// set.
+type runSpaceEnsurer interface {
+	RunEnsureSpace(ctx context.Context, id, label, cwd string) (*herdrcli.Workspace, error)
+}
+
 // EnsureWorkspace returns the workspace bermuda owns, creating it if it has
 // none, and never adopting one it did not create.
-func EnsureWorkspace(ctx context.Context, h *herdrcli.Client, stateDir, cwd string) (*herdrcli.Workspace, error) {
+//
+// Under the hc backend that is the virtual space hc:vs-bermuda (S3.2b), ensured
+// in the bermuda-spaces document. That document is the record, so workspace.json
+// and its lock are neither read nor written: they hold the TUI backend's space
+// id, and an hc id written there would make the next TUI run look the id up,
+// find nothing, and create a second Bermuda space.
+func EnsureWorkspace(ctx context.Context, h herdr.Backend, stateDir, cwd string) (*herdrcli.Workspace, error) {
+	if ens, ok := h.(runSpaceEnsurer); ok {
+		return ens.RunEnsureSpace(ctx, herdr.RunBermudaSpaceID, WorkspaceLabel, cwd)
+	}
 	if ws := ownedWorkspace(ctx, h, stateDir); ws != nil {
 		return ws, nil
 	}
@@ -95,7 +114,7 @@ func EnsureWorkspace(ctx context.Context, h *herdrcli.Client, stateDir, cwd stri
 
 // ownedWorkspace returns the recorded space if herdr still has it under
 // bermuda's name, and nil for every other answer.
-func ownedWorkspace(ctx context.Context, h *herdrcli.Client, stateDir string) *herdrcli.Workspace {
+func ownedWorkspace(ctx context.Context, h herdr.Backend, stateDir string) *herdrcli.Workspace {
 	rec, err := readWorkspaceRecord(stateDir)
 	if err != nil || rec.ID == "" {
 		return nil

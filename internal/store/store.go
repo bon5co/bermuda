@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/bon5co/bermuda/v3/internal/statefs"
-	_ "modernc.org/sqlite" // pure-Go driver: no cgo, so nix builds stay simple
+	"modernc.org/sqlite" // pure-Go driver: no cgo, so nix builds stay simple
 )
 
 // ErrNotFound is returned when a job or run does not exist.
@@ -344,7 +344,7 @@ func Open(dir string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := db.Exec(schema); err != nil {
+	if err := execSchema(db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
@@ -384,6 +384,33 @@ func Open(dir string) (*Store, error) {
 	tighten(dir, path)
 	return &Store{db: db, TagsNormalized: normalized, forumFTS: forumFTS}, nil
 }
+
+// openBusyWait is how long Open keeps trying while other processes hold the
+// database, the same patience busy_timeout gives every later statement.
+const openBusyWait = 5 * time.Second
+
+// execSchema runs the schema on the first connection, trying again while the
+// database is busy.
+//
+// busy_timeout does not cover this one moment. The first connection to a database
+// that is not in WAL mode yet switches it, which needs the file to itself, and
+// when several openers hold a shared lock at once SQLite answers SQLITE_BUSY
+// straight away instead of waiting: they would wait for each other for ever. The
+// schema is all IF NOT EXISTS, so running it again is harmless.
+func execSchema(db *sql.DB) error {
+	deadline := time.Now().Add(openBusyWait)
+	for {
+		_, err := db.Exec(schema)
+		var se *sqlite.Error
+		if err == nil || !errors.As(err, &se) || se.Code()&0xff != sqliteBusy || time.Now().After(deadline) {
+			return err
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// sqliteBusy is SQLITE_BUSY, the primary code; the low byte of any extended one.
+const sqliteBusy = 5
 
 // backfillTags rewrites any job whose stored tag list is not already sanitised,
 // and reports how many rows it changed. It is a no-op on a clean database.

@@ -16,7 +16,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/herdrcli"
 	"github.com/bon5co/bermuda/v3/internal/runner"
 	"github.com/bon5co/bermuda/v3/internal/version"
 )
@@ -35,6 +34,7 @@ func commands() map[string]func([]string) error {
 		"board":      boardCmd,
 		"alog":       alogCmd,
 		"improve":    improveCmd,
+		"herdr":      herdrCmd,
 		"job":        jobCmd,
 		"run":        runCmd,
 		"flow":       flowCmd,
@@ -94,6 +94,7 @@ Usage:
   bermuda improve write --kind <discovery|mistake|recovery> --repo <repo> --branch <branch> --topic <topic> --body <text>
   bermuda improve read|edit <id>     Read or edit an unlimited learning note
   bermuda improve path               Where IMPROVE entries live
+  bermuda herdr backend [--json]      Which herdr this process talks to (tui or hc), and why
   bermuda job list                    List jobs
   bermuda job add --id <id> --prompt <text> [--schedule <cron>]
   bermuda job edit <id> --autocompact 200000   Cap the agent's context window
@@ -107,6 +108,7 @@ Usage:
   bermuda flow status <run>           Per-step outcome and duration
   bermuda flow resume <run>           Restart at the step that parked
                      [--reset-loops]  ...and give its on_fail edges a full budget again
+  bermuda flow close <run>            Close the space a parked run left open
 
   A flow is a YAML file in ~/.bermuda/flows, edited directly by whoever writes
   it. Steps run in order, each agent step in its own process with its own
@@ -245,7 +247,7 @@ func runOnce(argv []string) error {
 	}
 
 	r := &runner.Runner{
-		Herdr:    herdrcli.New(),
+		Herdr:    hrdBackend(),
 		StateDir: stateDir(),
 	}
 	job := runner.Job{

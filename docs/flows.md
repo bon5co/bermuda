@@ -71,6 +71,7 @@ thing anyone does with a new flow is run it to see what happens.
 bermuda flow run triage --input 'PR #431 fails on arm64'
 bermuda flow status <run>       # per-step outcome, duration, and note
 bermuda flow resume <run>       # restart at the step that parked
+bermuda flow close <run>        # close the space a parked run left open
 ```
 
 **The same command for both callers.** There is no agent-only path and no
@@ -185,6 +186,28 @@ line rather than a transcript. The thread carries the evidence.
   know. Herdr refuses to close the last tab in a workspace, so the room outlives
   every tab in it and there is exactly one gesture that ends it. A resume takes
   the verdict back off the label, so a room that says parked is parked.
+- **On herdr-core the gesture is a command.** There a flow's space is Bermuda's
+  own record, not a window, so there is nothing to close by hand: `bermuda flow
+  close <run>` ends the terminals left in the space, drops it and closes its
+  thread. The run stays parked with its verdict. The park message and `bermuda
+  flow status` name the command. It works on the herdr TUI too, where it closes
+  the workspace; a run that is still running is refused, and closing twice says
+  the space is already closed. So does closing a space that is no longer this
+  run's: the TUI hands workspace ids out again after a restart, so the command
+  goes by the space's `FLOWS:<flow>:` name and leaves anything else alone. When
+  herdr cannot say what the space is called, nothing is closed and the reason is
+  printed. Typed in a terminal of the space itself, or in one started from there, it
+  does all of this first and those terminals go last, a moment after the message.
+- **On herdr-core a resume does not guess either.** Only "there is no such space"
+  opens a new one. When the core does not answer, the resume asks again for a few
+  seconds and then stops with that error; the run stays parked as it was, and the
+  same command can be given again.
+- **A resumed step starts afresh on herdr-core.** The terminal its earlier attempt
+  left open, at a start-up dialog for instance, is ended first. If the agent in it is
+  still working the resume is refused and names the terminal, and so it is when the
+  resume was typed in that terminal itself; nothing is ended then.
+- **A run is resumed on the backend it was started on.** On the other one the resume
+  is refused, as `flow close` is, and the message gives the command that works.
 - **Unless the flow says `close_on_park: true`.** A stable line whose parks are
   read from the thread and `bermuda flow status` sets it at the top of the file,
   so a daily run that parks does not leave a window behind. The thread still

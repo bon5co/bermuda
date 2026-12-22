@@ -423,6 +423,7 @@ bermuda flow show nightly                  # the file, to read or paste back
 bermuda flow run nightly --input 'the bermuda repo, fix the arm64 build'
 bermuda flow status <run-id>               # per-step outcome + duration
 bermuda flow resume <run-id>               # restart at the step that parked
+bermuda flow close <run-id>                # close the space a parked run left open
 ```
 
 **Calling a flow is how you hand work to a harness instead of remembering it.**
@@ -456,8 +457,10 @@ bermuda job add --id nightly --flow nightly --input '...' --cron '0 4 * * *'
   none **parks the flow there** and the later steps never start. Exit code 1.
   A parked run leaves its space open with the verdict in the space label, a tab
   sitting on the run directory, and the ending posted to its thread. **Closing
-  that space is how a human acknowledges it** — bermuda never closes one, and a
-  resume takes the verdict back off the label.
+  that space is how a human acknowledges it** — bermuda never closes one unasked,
+  and a resume takes the verdict back off the label. On herdr-core the space has no
+  window, so the acknowledgement is `bermuda flow close <run-id>`: run it when the
+  human says they have seen the park, not on your own.
 - A checker can hand the work back instead of parking:
   `on_fail: {goto: <earlier step>, max_loops: 2}` (default 1, ceiling 8). The
   **the budget survives a resume** (spent loops are in `loops.json` in the run
