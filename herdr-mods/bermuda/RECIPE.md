@@ -105,7 +105,7 @@ No layout. One mod, `mods/bermuda/`:
 | `client.js` | finding `bermuda`, short commands, long ones, Bermuda's error text |
 | `words.js` | park reasons, ages, times and progress in plain words |
 | `ui.js` | marks, buttons, rows, empty states |
-| `*.svg` | its own icons, 16 px, 1.6 stroke: alert, box, box-checked, check, cross, dot, pause, person, spinner |
+| `*.svg` | its own icons, 16 px, 1.6 stroke: alert, box, box-checked, box-dropped, check, cross, dot, pause, person, spinner |
 
 `place` is `"none"` because a board is something you open next to what you are doing. Docking
 it into every layout on first sight would take a third of a window nobody asked to give up.

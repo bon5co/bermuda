@@ -24,10 +24,10 @@ script reads it, in a reviewed commit, merge it, and run the reusable release
 procedure from a clean checkout at `origin/main`:
 
 ```bash
-scripts/release.sh --check-only v4.0.0
-scripts/release.sh --draft v4.0.0 /path/to/release-notes.md "v4.0.0"
-scripts/release.sh --publish v4.0.0 /path/to/release-notes.md "v4.0.0"
-go install github.com/bon5co/bermuda/v4/cmd/bermuda@v4.0.0
+scripts/release.sh --check-only v4.1.0
+scripts/release.sh --draft v4.1.0 /path/to/release-notes.md "v4.1.0"
+scripts/release.sh --publish v4.1.0 /path/to/release-notes.md "v4.1.0"
+go install github.com/bon5co/bermuda/v4/cmd/bermuda@v4.1.0
 ```
 
 The script checks formatting, build, vet, the full test suite and the executable
@@ -44,10 +44,10 @@ an executable runner path:
 
 ```bash
 BERMUDA_RELEASE_CHECK_RUNNER=/path/to/remote-runner \
-  scripts/release.sh --publish v4.0.0 /path/to/release-notes.md
+  scripts/release.sh --publish v4.1.0 /path/to/release-notes.md
 ```
 
-The runner receives `-- scripts/release.sh --go-checks v4.0.0`. It must synchronize
+The runner receives `-- scripts/release.sh --go-checks v4.1.0`. It must synchronize
 the current source tree, execute that command from the source root, and return
 its exit status. The private `--go-checks` mode needs no Git metadata and runs
 formatting, build, vet, the full tests with an isolated home, and a stamped
