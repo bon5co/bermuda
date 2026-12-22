@@ -85,9 +85,10 @@ export const parseChecklist = (raw: string, name: string | null): Checklist | nu
   const open: OpenItem[] = []
   const ticked: OpenItem[] = []
   for (const line of lines) {
-    const item = /^- \[([ xX])\] (.*)$/.exec(line)
+    const item = /^- \[([ xX-])\] (.*)$/.exec(line)
     if (!item) continue
     n += 1
+    if (item[1] === '-') continue // dropped: it keeps its number and counts for nothing
     const text = item[2]!.replace(/\s*<!--.*?-->\s*/g, ' ').trim()
     if (item[1] !== ' ') {
       done += 1

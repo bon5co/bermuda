@@ -368,6 +368,7 @@ bermuda check add "open PR into dev" --ref https://github.com/org/repo/pull/474
 bermuda check add "merge release-42" --blocked-on operator --why 'auto-deploys to QA'
 bermuda check tick 'open PR'          # or by number: check tick 1
 bermuda check untick 2
+bermuda check drop 3                  # will never be done: leaves the count, keeps its number
 bermuda check ls                      # every list with something open, one line each
 bermuda check show                    # numbered items, for picking one
 ```

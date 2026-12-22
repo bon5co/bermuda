@@ -130,7 +130,7 @@ func TestBranchSetRefusesRereadWithShortenedPage(t *testing.T) {
 	if err := os.WriteFile(l.Path, []byte("# short\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := setBranchItem(l, l.Items[0], true, time.Now()); err == nil {
+	if _, _, err := setBranchItem(l, l.Items[0], markDone, time.Now()); err == nil {
 		t.Fatal("stale offsets were used after file shortened")
 	}
 	after, _ := os.ReadFile(l.Path)

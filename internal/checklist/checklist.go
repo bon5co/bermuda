@@ -90,6 +90,9 @@ type Item struct {
 	Why       string
 
 	Done bool
+	// Dropped is an item nobody will do any more. It stays on the page and keeps its
+	// number, so the numbers of the others do not move, and it is neither open nor done.
+	Dropped bool
 	// Updated is persisted on new branch checklists; legacy pages have no item metadata.
 	Updated time.Time
 
@@ -106,13 +109,43 @@ type Item struct {
 // Blocked reports whether this item is waiting on somebody.
 func (i Item) Blocked() bool { return strings.TrimSpace(i.BlockedOn) != "" }
 
-// Box renders the item's state the way the page does.
-func (i Item) Box() string {
-	if i.Done {
-		return "[x]"
+// Open reports whether this item is still to be done.
+func (i Item) Open() bool { return !i.Done && !i.Dropped }
+
+// The characters bermuda writes between the brackets.
+const (
+	markOpen    = ' '
+	markDone    = 'x'
+	markDropped = '-'
+)
+
+// mark is the character this item's state is written as.
+func (i Item) mark() byte {
+	switch {
+	case i.Dropped:
+		return markDropped
+	case i.Done:
+		return markDone
 	}
-	return "[ ]"
+	return markOpen
 }
+
+// marked is the item in the state a mark stands for.
+func (i Item) marked(mark byte) Item {
+	i.Done, i.Dropped = mark == markDone, mark == markDropped
+	return i
+}
+
+// toggled is the mark a board toggle gives: ticked when open, open again otherwise.
+func (i Item) toggled() byte {
+	if i.Open() {
+		return markDone
+	}
+	return markOpen
+}
+
+// Box renders the item's state the way the page does.
+func (i Item) Box() string { return "[" + string(rune(i.mark())) + "]" }
 
 // String renders an item the way it reads on the page, without the checkbox.
 func (i Item) String() string {
@@ -194,12 +227,13 @@ func (l List) Slug() string {
 // Counts is what `ls` reports: how much of a page is left, and who it is
 // waiting on.
 type Counts struct {
-	Total, Done, Blocked int
+	// Total leaves out the dropped items, so a page is finished when all the others are.
+	Total, Done, Blocked, Dropped int
 	// Blockers are the distinct names the open items are waiting on, sorted.
 	Blockers []string
 }
 
-// Open reports how many items are not yet ticked.
+// Open reports how many items are still to be done.
 func (c Counts) Open() int { return c.Total - c.Done }
 
 // Line is the one-line summary of a page. It is deliberately the whole answer:
@@ -214,15 +248,23 @@ func (c Counts) Line() string {
 	default:
 		s += fmt.Sprintf(", %d blocked (%s)", c.Blocked, strings.Join(c.Blockers, ", "))
 	}
+	if c.Dropped > 0 {
+		s += fmt.Sprintf(", %d dropped", c.Dropped)
+	}
 	return s
 }
 
 // Counts summarises a page. Only open items count as blocked: an item that is
-// ticked was not, in the end, waiting on anybody.
+// ticked was not, in the end, waiting on anybody, and nobody waits for a dropped one.
 func (l List) Counts() Counts {
-	c := Counts{Total: len(l.Items)}
+	c := Counts{}
 	seen := map[string]bool{}
 	for _, it := range l.Items {
+		if it.Dropped {
+			c.Dropped++
+			continue
+		}
+		c.Total++
 		if it.Done {
 			c.Done++
 			continue
@@ -245,7 +287,7 @@ func (l List) Counts() Counts {
 // editors differ about which they insert. An item bermuda cannot see is not a
 // missing feature, it is a count that quietly lies — a page reporting 2/4 when
 // four of six are done is worse than one that refuses to parse.
-var itemLine = regexp.MustCompile(`^([ \t]*)([-*+]) \[([ xX])\](.*)$`)
+var itemLine = regexp.MustCompile(`^([ \t]*)([-*+]) \[([ xX-])\](.*)$`)
 
 // blockedTail matches the marker at the end of an item.
 //
@@ -329,8 +371,9 @@ func parse(path string, data []byte) List {
 		body := strings.TrimSuffix(line, "\n")
 		if m := itemLine.FindStringSubmatch(body); m != nil {
 			it := Item{
-				Index: len(l.Items) + 1,
-				Done:  m[3] != " ",
+				Index:   len(l.Items) + 1,
+				Done:    m[3] == "x" || m[3] == "X",
+				Dropped: m[3] == string(rune(markDropped)),
 				// len("- [") past the indent, and the marker and the brackets are
 				// one byte each in every encoding this file can be in.
 				Offset: offset + int64(len(m[1])) + 3,
@@ -556,6 +599,19 @@ func (l List) Find(selector string) (Item, error) {
 // it is now — a human who added two lines since it was loaded would otherwise
 // have a different item ticked than the one that was named.
 func Set(path, selector string, done bool) (Item, bool, error) {
+	if done {
+		return setMark(path, selector, markDone)
+	}
+	return setMark(path, selector, markOpen)
+}
+
+// Drop marks one item as something nobody will do any more, and reports whether it
+// changed anything. Set takes it back.
+func Drop(path, selector string) (Item, bool, error) {
+	return setMark(path, selector, markDropped)
+}
+
+func setMark(path, selector string, mark byte) (Item, bool, error) {
 	lock, err := pageLock(path)
 	if err != nil {
 		return Item{}, false, err
@@ -569,15 +625,11 @@ func Set(path, selector string, done bool) (Item, bool, error) {
 	if err != nil {
 		return Item{}, false, err
 	}
-	if it.Done == done {
+	if it.mark() == mark {
 		return it, false, nil
 	}
 	if l.Branch != "" {
-		return setBranchItem(l, it, done, time.Now())
-	}
-	mark := byte(' ')
-	if done {
-		mark = 'x'
+		return setBranchItem(l, it, mark, time.Now())
 	}
 	f, err := os.OpenFile(path, os.O_WRONLY, statefs.File) // #nosec G304 -- resolved from the checklist folder
 	if err != nil {
@@ -587,7 +639,7 @@ func Set(path, selector string, done bool) (Item, bool, error) {
 		f.Close()
 		return Item{}, false, err
 	}
-	it.Done = done
+	it = it.marked(mark)
 	// Closed rather than deferred, because its error is the one that says the
 	// byte did not reach the disk and a tick nobody can see is the whole failure
 	// this feature exists to stop.

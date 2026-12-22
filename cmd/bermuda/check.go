@@ -23,14 +23,14 @@ import (
 // were blocked, and on whom. Four follow-up questions later the state had been
 // reconstructed by hand out of records that each held a piece of it.
 //
-// So the verbs here are small and there are six of them. Everything they touch
+// So the verbs here are small and there are seven of them. Everything they touch
 // is a Markdown page in the memory vault, which is what makes this survive the
 // agent, the flow run, and bermuda itself: `check ls` is a convenience over a
 // folder a person can open in Obsidian and read with no CLI at all.
 
 func checkCmd(argv []string) error {
 	if len(argv) == 0 {
-		return errors.New("usage: bermuda check <new|add|tick|untick|ls|show>")
+		return errors.New("usage: bermuda check <new|add|tick|untick|drop|ls|show>")
 	}
 	switch argv[0] {
 	case "new":
@@ -41,6 +41,8 @@ func checkCmd(argv []string) error {
 		return checkSet(argv[1:], true)
 	case "untick", "undone":
 		return checkSet(argv[1:], false)
+	case "drop":
+		return checkMark(argv[1:], "drop", "dropped", checklist.Drop)
 	case "ls", "list":
 		return checkList(argv[1:])
 	case "show", "cat":
@@ -118,10 +120,15 @@ func checkAdd(argv []string) error {
 
 // checkSet ticks or unticks one item.
 func checkSet(argv []string, done bool) error {
-	verb := "tick"
-	if !done {
-		verb = "untick"
+	set := func(path, item string) (checklist.Item, bool, error) { return checklist.Set(path, item, done) }
+	if done {
+		return checkMark(argv, "tick", "ticked", set)
 	}
+	return checkMark(argv, "untick", "open", set)
+}
+
+// checkMark changes the state of one item through set. word names the state it leaves.
+func checkMark(argv []string, verb, word string, set func(path, item string) (checklist.Item, bool, error)) error {
 	list, rest := splitListArg(argv, 2)
 	if len(rest) == 0 {
 		return fmt.Errorf("usage: bermuda check %s [<list>] <n|prefix>", verb)
@@ -130,7 +137,7 @@ func checkSet(argv []string, done bool) error {
 	if err != nil {
 		return err
 	}
-	it, changed, err := checklist.Set(l.Path, rest[0], done)
+	it, changed, err := set(l.Path, rest[0])
 	if err != nil {
 		return err
 	}
@@ -142,7 +149,7 @@ func checkSet(argv []string, done bool) error {
 	if changed {
 		state = "now"
 	}
-	fmt.Printf("%s  %d. %s %s (%s %s)\n", l.Name, it.Index, it.Box(), it, state, boxWord(done))
+	fmt.Printf("%s  %d. %s %s (%s %s)\n", l.Name, it.Index, it.Box(), it, state, word)
 	// Re-read rather than counted from the copy above: that one was loaded
 	// before the tick, and printing its counts would report the page as it was a
 	// moment ago — under a line saying it has just changed.
@@ -150,14 +157,6 @@ func checkSet(argv []string, done bool) error {
 		fmt.Println(after.Counts().Line())
 	}
 	return nil
-}
-
-// boxWord names the state a tick left an item in.
-func boxWord(done bool) string {
-	if done {
-		return "ticked"
-	}
-	return "open"
 }
 
 func checkList(argv []string) error {

@@ -51,7 +51,7 @@ const (
 	boardJSONALog       = 30  // A.LOG entries, newest first
 	boardJSONChecklists = 30  // checklists with something open, latest touch first, and every one that waits on somebody
 	boardJSONItems      = 40  // open items of one checklist, blocked ones first
-	boardJSONTicked     = 40  // ticked items of one checklist, the last ones on the page
+	boardJSONTicked     = 40  // ticked, and dropped, items of one checklist, the last ones on the page
 	boardJSONImprove    = 30  // IMPROVE entries, newest first
 	boardJSONText       = 600 // characters of any one free-text field
 )
@@ -191,10 +191,12 @@ type boardChecklist struct {
 	Total   int        `json:"total"`
 	Blocked int        `json:"blocked"`
 	Updated *time.Time `json:"updated"`
-	// Open is the items not ticked yet, the blocked ones first. Ticked is the others, in
-	// the order of the page; index is an item's place on it in both.
-	Open   []boardItem `json:"open"`
-	Ticked []boardItem `json:"ticked"`
+	// Open is the items still to be done, the blocked ones first. Ticked and Dropped are
+	// the others, in the order of the page; index is an item's place on it in all three.
+	// Dropped ones are not in Total.
+	Open    []boardItem `json:"open"`
+	Ticked  []boardItem `json:"ticked"`
+	Dropped []boardItem `json:"dropped"`
 }
 
 type boardItem struct {
@@ -317,7 +319,8 @@ func (b *boardSnapshot) readFiles() {
 		b.Checklists = append(b.Checklists, boardChecklist{
 			Name: l.Name, Title: clip(l.Title), Repo: l.Repo, Branch: l.Branch,
 			Done: c.Done, Total: c.Total, Blocked: c.Blocked,
-			Updated: timeOrNil(l.Updated), Open: openItems(l), Ticked: tickedItems(l),
+			Updated: timeOrNil(l.Updated), Open: openItems(l), Ticked: lastItems(l, func(it checklist.Item) bool { return it.Done }),
+			Dropped: lastItems(l, func(it checklist.Item) bool { return it.Dropped }),
 		})
 	}
 
@@ -346,15 +349,15 @@ func boardCards(entries []alog.Entry, most int) []boardALog {
 	return out
 }
 
-// tickedItems is the items of a page that are done, the last of them when there are many.
-func tickedItems(l checklist.List) []boardItem {
-	ticked := []boardItem{}
+// lastItems is the items of a page in one state, the last of them when there are many.
+func lastItems(l checklist.List, in func(checklist.Item) bool) []boardItem {
+	items := []boardItem{}
 	for _, it := range l.NumberedItems() {
-		if it.Done {
-			ticked = append(ticked, boardItem{Index: it.Index, Text: clip(it.Text)})
+		if in(it) {
+			items = append(items, boardItem{Index: it.Index, Text: clip(it.Text)})
 		}
 	}
-	return ticked[max(0, len(ticked)-boardJSONTicked):]
+	return items[max(0, len(items)-boardJSONTicked):]
 }
 
 // openItems is a page's unticked items, the ones waiting on somebody first, so
@@ -362,7 +365,7 @@ func tickedItems(l checklist.List) []boardItem {
 func openItems(l checklist.List) []boardItem {
 	open := []boardItem{}
 	for _, it := range l.NumberedItems() {
-		if !it.Done {
+		if it.Open() {
 			open = append(open, boardItem{Index: it.Index, Text: clip(it.Text),
 				BlockedOn: strings.TrimSpace(it.BlockedOn), Why: clip(it.Why)})
 		}

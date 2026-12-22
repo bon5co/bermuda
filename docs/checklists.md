@@ -151,6 +151,7 @@ bermuda check add [<list>] "<item>" --blocked-on <who> --why '...'
 bermuda check add [<list>] "<item>" --done        # work finished before the list existed
 bermuda check tick   [<list>] <n|prefix>
 bermuda check untick [<list>] <n|prefix>
+bermuda check drop   [<list>] <n|prefix>          # nobody will do it any more
 bermuda check ls [--all]                          # every list with something open
 bermuda check show [<list>] [--raw]
 ```
@@ -166,6 +167,11 @@ matching two pages is refused with both named rather than guessed at.
 An item is picked by its number from `check show` or by the start of its text.
 Ambiguity is refused there too: two items starting "open PR" would otherwise
 mean ticking the wrong artifact and being told it worked.
+
+`check drop` is for an item that will never be done: a plan that changed, a wait that
+no longer matters. It writes `[-]`. The item stays on the page and keeps its number, and
+leaves the count: `2/5 done, 1 dropped`. It no longer counts as blocked, and a page whose
+other items are ticked is finished. `check untick` opens it again.
 
 `check ls` hides pages with nothing left open, because "what is outstanding" is
 the question it answers; `--all` shows them.

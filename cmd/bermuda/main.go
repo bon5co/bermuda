@@ -189,7 +189,7 @@ Usage:
   bermuda check new "<title>" [--about ...] [--repo <repo> --branch <branch>]
   bermuda check add [<list>] "<item>" [--ref <url>]
   bermuda check add [<list>] "<item>" --blocked-on <who> --why '...'
-  bermuda check tick|untick [<list>] <n|prefix>
+  bermuda check tick|untick|drop [<list>] <n|prefix>
   bermuda check show [<list>] [--raw]
 
   A checklist is one Markdown page per repository and branch, in checklists/ inside

@@ -118,7 +118,7 @@ export default class Bermuda extends View {
     // A bermuda from before these were in the snapshot.
     snap.improve ??= [];
     snap.totals.improve ??= 0;
-    for (const list of snap.checklists) list.ticked ??= [];
+    for (const list of snap.checklists) { list.ticked ??= []; list.dropped ??= []; }
     this.snap = snap;
     for (const [key, { since, known }] of this.pending) {
       const [what, id] = [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)];
