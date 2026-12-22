@@ -175,8 +175,8 @@ That is a real agent in a real terminal, launched by the harness instead of by y
 needs a sequence no step may fall out of, that is a flow; when it needs to happen
 at 04:00 with nobody awake, that is a job.
 
-**The board** is `bermuda board`, in any terminal. The screenshots on this page are
-of it. While it is open, the agents Bermuda launches are listed under it in the
+**The board** is `bermuda board`. From a shell with no terminal, an agent's for one, it
+opens in a terminal of its own. The screenshots on this page are of it. While it is open, the agents Bermuda launches are listed under it in the
 Herdr app's sidebar. → [the board](docs/board.md)
 
 ![The board's flows tab, with a flow's steps in the inspector](assets/board-flows.png)
@@ -384,8 +384,7 @@ The store is [Chroma](https://www.trychroma.com), run **embedded against a
 directory**: no server, no port, nothing to supervise, no API key, and nothing
 leaves the machine. Bermuda finds a Python for it — `uv` is enough, and it
 installs on demand — or says so and carries on without search; every other
-command is unaffected. A new install needs [one extra
-step](docs/memory.md#search--the-same-notes-by-meaning) at the moment.
+command is unaffected.
 → [memory and search](docs/memory.md)
 
 ## Checklists — is that done yet

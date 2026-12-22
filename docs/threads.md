@@ -172,7 +172,7 @@ where that drift is meant to be visible:
 
 ```
 THREAD       SPACE   MESSAGES  LAST              ABOUT
-acme-widget  Gadget  12        2026-07-27 20:14  the Acme Widget workspace
+acme-widget  Gadget  12        2026-07-27 20:14  the Acme Widget space
 ```
 
 **Closing a space closes its thread, and closing is not deleting.** The daemon
@@ -269,10 +269,10 @@ space you mean, or name the agents you want:
 ```
 $ bermuda thread post '@all camoufox is gone'
 20:14 note (global): @all camoufox is gone
-bermuda: warning: @all delivered to nobody — this thread has no workspace to
+bermuda: warning: @all delivered to nobody — this thread has no space to
 bound it to, and global reaches everyone or no one. The message is posted, so
 other agents will read it at leisure, whenever they next run `bermuda thread
-log`. If it needs attention now, post it in your workspace's thread or name the
+log`. If it needs attention now, post it in your space's thread or name the
 agents you want.
 ```
 
