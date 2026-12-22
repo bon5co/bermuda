@@ -553,8 +553,9 @@ opened the board in t9, in a tab of its own in the space Acme Widget
 ```
 
 With no Herdr window it runs in the background, and the line ends in
-`hc attach t9`: pass that on to the person. If a board is open already, it names that
-one. It outlives you, so do not start one for your own use: read the records instead
+`hc attach t9`: pass that on to the person. If a board of your store is open already, it
+names that one; with another `BERMUDA_STATE_DIR` you get that store's own board. It
+outlives you, so do not start one for your own use: read the records instead
 (`bermuda run list`, `bermuda job list`, `bermuda flow status <run>`,
 `bermuda thread status`, `bermuda check ls`). To look at a board or press a key in it:
 

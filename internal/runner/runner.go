@@ -564,6 +564,7 @@ func (r *Runner) ExecuteIn(ctx context.Context, job Job, runID, runDir string) (
 		AgentArgs:   job.AgentArgs,
 		RunID:       runID,
 		JobID:       job.ID,
+		V4StateDir:  r.StateDir,
 		Timeout:     r.fcStartTimeout(),
 	})
 	if launched != nil {

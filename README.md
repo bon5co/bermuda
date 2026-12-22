@@ -133,8 +133,16 @@ start` turns it back on. → [the scheduler](docs/scheduler.md)
 
 **3. Add the mod (optional).** `herdr-mods/bermuda` in this repository is a mod for
 the Herdr app: a Bermuda panel inside the window. Copy its `mods/bermuda` folder
-into `~/.config/herdr-app/mods/`, or ask an agent in the app to add it from this
-repository. The mod runs the `bermuda` command, so do step 1 first.
+into the app's mods, or ask an agent in the app to add it from this repository:
+
+```bash
+git clone --depth 1 https://github.com/bon5co/bermuda
+mkdir -p ~/.config/herdr-app/mods
+cp -R bermuda/herdr-mods/bermuda/mods/bermuda ~/.config/herdr-app/mods/
+```
+
+The mod runs the `bermuda` command, so do step 1 first.
+→ [what it runs and how to open it](herdr-mods/README.md)
 
 **4. Add the skill.** So your agents know how to drive Bermuda without being
 told each time — see [for the agents](#for-the-agents):

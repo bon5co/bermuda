@@ -49,13 +49,7 @@ type strayRecord struct {
 // canonicalStateDir is where a store lives when nothing overrides it: the same
 // path stateDir() falls back to. It is resolved fresh rather than cached so a
 // test can point $HOME somewhere of its own.
-func canonicalStateDir() string {
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		return ""
-	}
-	return filepath.Join(home, ".bermuda")
-}
+func canonicalStateDir() string { return statefs.V4DefaultDir() }
 
 // nonCanonicalStore reports whether dir is a store other than ~/.bermuda.
 //

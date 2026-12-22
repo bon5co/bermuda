@@ -5,6 +5,7 @@ import (
 
 	"github.com/bon5co/bermuda/v4/internal/herdr"
 	"github.com/bon5co/bermuda/v4/internal/herdr/herdrtest"
+	"github.com/bon5co/bermuda/v4/internal/statefs"
 )
 
 // The board's anchor (S3.3): under hc it labels its own terminal so runs are
@@ -46,8 +47,8 @@ func TestBoardAnchorLabelsItsOwnTerminalAndTakesTheLabelsOff(t *testing.T) {
 		t.Fatalf("at start hc was asked %+v, want one terminal.label", calls)
 	}
 	term, labels := runLabelCall(t, calls[0])
-	if term != "t3" || len(labels) != 2 || labels["bermuda.anchor"] != "1" || labels["bermuda.board"] != "1" {
-		t.Errorf("start: labelled %q with %v, want t3 with bermuda.anchor=1 and bermuda.board=1 only", term, labels)
+	if term != "t3" || len(labels) != 3 || labels["bermuda.anchor"] != "1" || labels["bermuda.board"] != "1" || labels["bermuda.store"] != statefs.V4StoreID(stateDir()) {
+		t.Errorf("start: labelled %q with %v, want t3 with bermuda.anchor=1, bermuda.board=1 and its store only", term, labels)
 	}
 
 	release()
@@ -56,13 +57,15 @@ func TestBoardAnchorLabelsItsOwnTerminalAndTakesTheLabelsOff(t *testing.T) {
 		t.Fatalf("after release hc was asked %d things, want 2", len(calls))
 	}
 	term, labels = runLabelCall(t, calls[1])
-	// "" is how hc removes a label; exactly these two, so anything else a person
+	// "" is how hc removes a label; exactly these three, so anything else a person
 	// put on the terminal stays.
-	if v1, ok1 := labels["bermuda.anchor"]; term != "t3" || len(labels) != 2 || !ok1 || v1 != "" || labels["bermuda.board"] != "" {
-		t.Errorf("exit: labels %v on %q, want both removed", labels, term)
+	if term != "t3" || len(labels) != 3 {
+		t.Errorf("exit: labels %v on %q, want all three removed", labels, term)
 	}
-	if _, ok := labels["bermuda.board"]; !ok {
-		t.Errorf("exit: bermuda.board not in %v", labels)
+	for _, k := range []string{"bermuda.anchor", "bermuda.board", "bermuda.store"} {
+		if v, ok := labels[k]; !ok || v != "" {
+			t.Errorf("exit: %s is not taken off in %v", k, labels)
+		}
 	}
 	for _, c := range calls {
 		if !c.RPC {

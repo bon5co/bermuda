@@ -24,6 +24,7 @@ The pane looks for `bermuda` on the `PATH`, then in `~/.local/bin` and
 ```bash
 git clone --depth 1 https://github.com/bon5co/bermuda
 ls ~/.config/herdr-app/mods/bermuda   # must not exist yet
+mkdir -p ~/.config/herdr-app/mods
 cp -R bermuda/herdr-mods/bermuda/mods/bermuda ~/.config/herdr-app/mods/
 herdr-app check ~/.config/herdr-app/mods/bermuda
 ```

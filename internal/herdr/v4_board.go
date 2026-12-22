@@ -3,6 +3,9 @@ package herdr
 // The board opened on behalf of a shell that cannot draw it: found when it is
 // already open, started in a terminal of its own when it is not, and placed in
 // the caller's space when a Herdr window is there to show it.
+//
+// A board shows one store, and there can be several stores on a machine (a test's, a
+// second project's), so everything here asks for the board of one of them.
 
 import (
 	"bytes"
@@ -14,16 +17,57 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/bon5co/bermuda/v4/internal/statefs"
 )
 
-// V4BoardName is the hc name of a board started by V4StartBoard. hc keeps names
-// unique among live terminals, which is what makes two agents opening the board
-// at the same moment end up with one board.
+// V4BoardName is the hc name of the default store's board started by V4StartBoard.
+// hc keeps names unique among live terminals, which is what makes two agents opening
+// the board at the same moment end up with one board. Another store's board has the
+// store's id behind it, so that holds for each store by itself.
 const V4BoardName = "bermuda-board"
 
 // v4BoardNames is how many names are tried when shells that earlier boards left
 // behind hold them: bermuda-board, bermuda-board-2, ...
 const v4BoardNames = 5
+
+// V4LabelStore is the label a board's terminal carries its store in (V4Store).
+const V4LabelStore = "bermuda.store"
+
+// V4Store says whose board a board is: the state directory it shows, as a board's
+// terminal carries it in V4LabelStore. The label holds a hash and not the path, which
+// everybody who can list terminals could read.
+type V4Store struct {
+	// ID is the label's value.
+	ID string
+	// Default is true for the store of a bermuda that is told of no other. A board
+	// from before there was a label counts as that one's.
+	Default bool
+}
+
+// V4StoreOf is the store in a state directory. "" is the default one.
+func V4StoreOf(stateDir string) V4Store {
+	id := statefs.V4StoreID(statefs.V4DefaultDir())
+	if stateDir == "" {
+		return V4Store{ID: id, Default: true}
+	}
+	own := statefs.V4StoreID(stateDir)
+	return V4Store{ID: own, Default: own == id}
+}
+
+// shownIn reports whether a board in t is a board of this store.
+func (s V4Store) shownIn(t Terminal) bool {
+	label := t.Labels[V4LabelStore]
+	return label == s.ID || label == "" && s.Default
+}
+
+// boardName is what this store's board is called.
+func (s V4Store) boardName() string {
+	if s.Default {
+		return V4BoardName
+	}
+	return V4BoardName + "-" + s.ID
+}
 
 // v4LabelHerdrSpace is herdr-app's own label: a terminal carrying it is shown in
 // that space, in a tab made for it (herdr-app's AGENTS.md, "The model").
@@ -71,18 +115,18 @@ type V4Board struct {
 	Space string
 }
 
-// V4BoardOpen is the address of the open board's terminal, "" when none is open.
-// Open means what it means to a run looking for its anchor (R29): labelled, live,
+// V4BoardOpen is the address of the terminal a store's board is open in, "" when none
+// is. Open means what it means to a run looking for its anchor (R29): labelled, live,
 // and the board is what reports a status there. With several, the lowest address
 // wins, so the choice is the same on every call.
-func (h *HC) V4BoardOpen(ctx context.Context) (string, error) {
+func (h *HC) V4BoardOpen(ctx context.Context, store V4Store) (string, error) {
 	terms, err := h.ListTerminals(ctx, ListOpts{Labels: map[string]string{LabelAnchor: "1"}})
 	if err != nil {
 		return "", err
 	}
 	var live []string
 	for _, t := range terms {
-		if fcAnchors(t) {
+		if fcAnchors(t) && store.shownIn(t) {
 			live = append(live, t.Address)
 		}
 	}
@@ -141,13 +185,13 @@ func (h *HC) V4WindowSpace(ctx context.Context, terminal string) (DocSpace, bool
 	return DocSpace{}, false, nil
 }
 
-// V4StartBoard starts "<exe> board" in an hc terminal of its own and waits until
-// it is up. The terminal is a child of the caller's, when the caller is in one,
+// V4StartBoard starts "<exe> board" for a store in an hc terminal of its own and waits
+// until it is up. The terminal is a child of the caller's, when the caller is in one,
 // and outlives it.
 //
 // It is given a tab in the caller's space when a window answers. Failing to find
 // the space or to be placed costs the tab, never the board.
-func (h *HC) V4StartBoard(ctx context.Context, exe, cwd string) (V4Board, error) {
+func (h *HC) V4StartBoard(ctx context.Context, store V4Store, exe, cwd string) (V4Board, error) {
 	var space DocSpace
 	placed := false
 	if self := getenv("HC_TERMINAL_ID"); self != "" && h.V4WindowOpen(ctx) {
@@ -157,18 +201,18 @@ func (h *HC) V4StartBoard(ctx context.Context, exe, cwd string) (V4Board, error)
 	}
 	var out []byte
 	for n := 1; ; n++ {
-		name := V4BoardName
+		name := store.boardName()
 		if n > 1 {
-			name = fmt.Sprintf("%s-%d", V4BoardName, n)
+			name = fmt.Sprintf("%s-%d", name, n)
 		}
 		var err error
-		if out, err = h.hc(ctx, v4BoardArgs(name, exe, cwd, space.ID)...); err == nil {
+		if out, err = h.hc(ctx, v4BoardArgs(name, store, exe, cwd, space.ID)...); err == nil {
 			break
 		}
 		if !IsKind(err, "name_taken") {
 			return V4Board{}, fmt.Errorf("open the board: %w", err)
 		}
-		b, left, nerr := h.v4BoardNamed(ctx, name)
+		b, left, nerr := h.v4BoardNamed(ctx, name, store)
 		if nerr != nil || !left {
 			return b, nerr
 		}
@@ -194,13 +238,14 @@ func (h *HC) V4StartBoard(ctx context.Context, exe, cwd string) (V4Board, error)
 	return b, nil
 }
 
-// v4BoardArgs is the hc command that starts the board.
-func v4BoardArgs(name, exe, cwd, space string) []string {
+// v4BoardArgs is the hc command that starts the board. The terminal says whose board
+// it is from the start: one that has not drawn yet is already somebody's.
+func v4BoardArgs(name string, store V4Store, exe, cwd, space string) []string {
 	args := []string{"run", "--bg", "--outlive-parent", "--no-notify", "--name", name}
 	if cwd != "" {
 		args = append(args, "--cwd", cwd)
 	}
-	args = append(args, "--label", LabelOwned+"=1")
+	args = append(args, "--label", LabelOwned+"=1", "--label", V4LabelStore+"="+store.ID)
 	if space != "" {
 		// The documented form for a terminal that shows up in a space; herdr-app
 		// makes the tab.
@@ -220,16 +265,20 @@ func v4BoardArgs(name, exe, cwd, space string) []string {
 }
 
 // v4BoardNamed looks at the terminal that already holds a board's name. It is a
-// board somebody else is opening at this moment, and then that board is the
-// answer; or it is what an earlier board left behind, and then left is true. The
-// core brings a lost terminal back as a shell with its name and labels, and a
-// person may be using it, so it is neither ended nor renamed.
-func (h *HC) v4BoardNamed(ctx context.Context, name string) (b V4Board, left bool, err error) {
+// board of the same store somebody else is opening at this moment, and then that
+// board is the answer; or it is something else, and then left is true: another store's
+// board, or what an earlier board left behind. The core brings a lost terminal back as
+// a shell with its name and labels, and a person may be using it, so it is neither
+// ended nor renamed.
+func (h *HC) v4BoardNamed(ctx context.Context, name string, store V4Store) (b V4Board, left bool, err error) {
 	t, err := h.GetTerminal(ctx, name)
 	if err != nil {
 		return V4Board{}, false, fmt.Errorf("open the board: %w", err)
 	}
 	b = V4Board{Address: t.Address, Already: true}
+	if !store.shownIn(t) {
+		return b, true, nil
+	}
 	if t.Labels[LabelAnchor] == "1" && !fcAnchors(t) {
 		select {
 		case <-ctx.Done():

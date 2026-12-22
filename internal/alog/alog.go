@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/bon5co/bermuda/v4/internal/filecache"
@@ -202,7 +203,8 @@ func (feed Feed) ListCached(dir string, cache *filecache.Cache[Entry]) (entries 
 	if _, err := os.Stat(dir); os.IsNotExist(err) {
 		return entries, nil
 	}
-	err = withLock(dir, func() error {
+	list := func() error {
+		entries = entries[:0]
 		files, err := os.ReadDir(dir)
 		if err != nil {
 			return err
@@ -236,7 +238,12 @@ func (feed Feed) ListCached(dir string, cache *filecache.Cache[Entry]) (entries 
 			return entries[i].Created.After(entries[j].Created)
 		})
 		return errors.Join(problems...)
-	})
+	}
+	// The lock keeps a reader from seeing half an edit. Where no lock file can be made,
+	// no edit can be either.
+	if err = withLock(dir, list); errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.EROFS) {
+		err = list()
+	}
 	return
 }
 
