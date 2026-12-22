@@ -16,6 +16,7 @@ import (
 	"github.com/bon5co/bermuda/v4/internal/checklist"
 	"github.com/bon5co/bermuda/v4/internal/flow"
 	"github.com/bon5co/bermuda/v4/internal/herdr"
+	"github.com/bon5co/bermuda/v4/internal/lockfile"
 	"github.com/bon5co/bermuda/v4/internal/runner"
 	"github.com/bon5co/bermuda/v4/internal/sched"
 	"github.com/bon5co/bermuda/v4/internal/store"
@@ -27,9 +28,9 @@ import (
 //
 // It is a read. It revives no scheduler, claims no pane, names no tab and does
 // not need a terminal, which is what separates it from opening the board: a
-// window that polls every few seconds must not be what starts things. On a
-// machine where bermuda has never run it reports an empty store and leaves the
-// disk as it found it.
+// window that polls every few seconds must not be what starts things, what waits
+// for a writer, or what upgrades a store. On a machine where bermuda has never run
+// it reports an empty store and leaves the disk as it found it.
 
 // boardJSONSchema is raised when a field changes meaning or goes away. Adding a
 // field does not raise it.
@@ -50,9 +51,6 @@ const (
 	boardJSONChecklists = 30  // checklists with something open, latest touch first
 	boardJSONItems      = 40  // open items of one checklist, blocked ones first
 	boardJSONText       = 600 // characters of any one free-text field
-	// boardJSONScan is how many parked runs are looked at to find the ones that
-	// still need somebody. It is what reconcile looks at too.
-	boardJSONScan = 200
 )
 
 type boardSnapshot struct {
@@ -123,6 +121,8 @@ type boardRun struct {
 	NeedsYou bool        `json:"needs_you"`
 	Earlier  int         `json:"earlier,omitempty"`
 	Steps    []boardStep `json:"steps,omitempty"`
+	// StepsTotal is how many steps there are, when Steps does not hold them all.
+	StepsTotal int `json:"steps_total,omitempty"`
 }
 
 type boardStep struct {
@@ -165,8 +165,10 @@ type boardFlow struct {
 	Input string `json:"input,omitempty"`
 	Steps int    `json:"steps"`
 	// Error is why the file does not parse. Such a flow cannot run.
-	Error string     `json:"error,omitempty"`
-	Last  *boardLast `json:"last"`
+	Error string `json:"error,omitempty"`
+	// Last is the flow's most recent run, which need not be among the runs listed;
+	// null when it has never run.
+	Last *boardLast `json:"last"`
 }
 
 type boardThread struct {
@@ -208,6 +210,7 @@ type boardALog struct {
 // boardTotals is how many of each there are before the bounds. Checklists counts
 // those with something open.
 type boardTotals struct {
+	Runs       int `json:"runs"`
 	Jobs       int `json:"jobs"`
 	Flows      int `json:"flows"`
 	Threads    int `json:"threads"`
@@ -242,21 +245,22 @@ func takeBoardSnapshot(ctx context.Context, now time.Time) (*boardSnapshot, erro
 		Errors: []string{},
 	}
 	snap.Backend = readBoardBackend()
-	// Asked only of a directory that exists: probing the lock creates it.
-	if stateDirPresent() {
-		snap.Scheduler = boardScheduler{Running: Running(), Stopped: stopped()}
-	}
+	// Not Running(), whose probe makes the lock file and its directory.
+	snap.Scheduler = boardScheduler{Running: lockfile.V4Held(lockPath(roleDaemon)), Stopped: stopped()}
 	snap.readFiles()
 
 	if _, err := os.Stat(filepath.Join(dir, "bermuda.db")); errors.Is(err, os.ErrNotExist) {
 		snap.Fresh = true
 		return snap, nil
 	}
-	s, err := openStore()
+	s, err := store.V4OpenRead(ctx, dir)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read the store: %w", err)
 	}
 	defer s.Close()
+	if s.V4Old {
+		snap.Errors = append(snap.Errors, "bermuda.db was written by an older bermuda. What it holds is shown; `bermuda ensure` brings it up to date.")
+	}
 	if err := snap.readStore(ctx, s, now); err != nil {
 		return nil, err
 	}
@@ -445,19 +449,30 @@ func (b *boardSnapshot) readRuns(ctx context.Context, s *store.Store, names map[
 	if err != nil {
 		return err
 	}
-	needs, earlier, err := runsNeedingYou(ctx, s, names, openThreads)
+	needs, err := runsNeedingYou(ctx, s)
 	if err != nil {
 		return err
 	}
+	lastFlow, err := s.V4LastFlowRuns(ctx)
+	if err != nil {
+		return err
+	}
+	if b.Totals.Runs, err = s.V4RunCount(ctx); err != nil {
+		return err
+	}
 	b.NeedsYou += len(needs)
-	needsYou := map[string]bool{}
-	for _, r := range needs {
-		needsYou[r.ID] = true
+	needsYou, earlier := map[string]bool{}, map[string]int{}
+	var waiting []store.Run
+	for i, r := range needs {
+		needsYou[r.ID], earlier[r.ID] = true, r.Earlier
+		if i < boardJSONNeeds {
+			waiting = append(waiting, r.Run)
+		}
 	}
 
 	var runs []store.Run
 	seen := map[string]bool{}
-	for _, list := range [][]store.Run{newest, running, needs[:min(len(needs), boardJSONNeeds)]} {
+	for _, list := range [][]store.Run{newest, running, waiting} {
 		for _, r := range list {
 			if !seen[r.ID] {
 				seen[r.ID] = true
@@ -480,10 +495,10 @@ func (b *boardSnapshot) readRuns(ctx context.Context, s *store.Store, names map[
 	if err != nil {
 		return err
 	}
-	lastFlow := map[string]*boardLast{}
 	for _, r := range runs {
-		if r.Flow != "" && lastFlow[r.Flow] == nil {
-			lastFlow[r.Flow] = lastOf(r)
+		stepsTotal := len(steps[r.ID])
+		if stepsTotal <= boardJSONSteps {
+			stepsTotal = 0
 		}
 		b.Runs = append(b.Runs, boardRun{
 			ID: r.ID, Job: r.JobID, JobName: firstNonEmpty(names[r.JobID], r.JobID),
@@ -493,11 +508,13 @@ func (b *boardSnapshot) readRuns(ctx context.Context, s *store.Store, names map[
 			IsFlow: r.Flow != "", Flow: r.Flow, Input: clip(r.Input),
 			Space: r.Space, SpaceOpen: r.Space != "" && (r.Thread == "" || openThreads[r.Thread]),
 			Thread: r.Thread, NeedsYou: needsYou[r.ID], Earlier: earlier[r.ID],
-			Steps: boardStepsOf(steps[r.ID]),
+			Steps: boardStepsOf(steps[r.ID]), StepsTotal: stepsTotal,
 		})
 	}
 	for i := range b.Flows {
-		b.Flows[i].Last = lastFlow[b.Flows[i].ID]
+		if r, ok := lastFlow[b.Flows[i].ID]; ok {
+			b.Flows[i].Last = lastOf(r)
+		}
 	}
 	return nil
 }
@@ -512,62 +529,28 @@ func boardStepsOf(steps []store.RunStep) []boardStep {
 	return out
 }
 
-// runsNeedingYou is the parked runs still waiting on a person, newest first, and
-// for each how many older ones parked behind it.
+// runsNeedingYou is the parked runs still waiting on a person, newest first, one for
+// each piece of work and each with how many older ones parked behind it.
 //
-// A parked run stays parked in the store for good, so "parked" alone is a count
-// that only grows, and a warning that is always on is not one. These are the ones
-// nobody has dealt with:
-//
-//   - the same work has not finished since. Work is a job and its input, so a
-//     flow called for one report is not settled by a run for another;
-//   - it is the newest of them. A job that parked five nights running is one thing
-//     to look at, not five;
-//   - a flow run's space has not been closed, which is how a person says they have
-//     seen it. Closing it closes its thread;
-//   - the agent has not written its result after all, which is what answering a
-//     blocked one leads to;
-//   - its job still exists. Without one a plain run cannot be run again, unless an
-//     agent is still sitting there blocked.
-func runsNeedingYou(ctx context.Context, s *store.Store, names map[string]string, openThreads map[string]bool) ([]store.Run, map[string]int, error) {
-	parked, err := s.Runs(ctx, store.StepParked, boardJSONScan)
-	if err != nil || len(parked) == 0 {
-		return nil, nil, err
-	}
-	done, err := s.LastDone(ctx)
+// Which those are is store.V4Unsettled's answer, over every run there is. The one
+// thing the database cannot say is that the agent has written its result after all,
+// which is what answering a blocked one leads to: the run is then over, and with it
+// whatever the same work parked on before.
+func runsNeedingYou(ctx context.Context, s *store.Store) ([]store.V4Waiting, error) {
+	stuck, err := s.V4Unsettled(ctx)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	var out []store.Run
-	earlier := map[string]int{}
-	first := map[store.Work]string{}
-	for _, r := range parked {
-		work := r.Work()
-		if at, ok := done[work]; ok && !at.Before(r.StartedAt) {
-			continue
-		}
-		if r.Flow != "" {
-			if r.Thread != "" && !openThreads[r.Thread] {
+	out := stuck[:0]
+	for _, r := range stuck {
+		if r.Flow == "" && r.RunDir != "" {
+			if _, err := runner.ReadResult(r.RunDir); err == nil {
 				continue
 			}
-		} else {
-			if names[r.JobID] == "" && r.ParkReason != string(runner.ParkBlocked) {
-				continue
-			}
-			if r.RunDir != "" {
-				if _, err := runner.ReadResult(r.RunDir); err == nil {
-					continue
-				}
-			}
 		}
-		if id, ok := first[work]; ok {
-			earlier[id]++
-			continue
-		}
-		first[work] = r.ID
 		out = append(out, r)
 	}
-	return out, earlier, nil
+	return out, nil
 }
 
 // clip bounds one free-text field, by characters and never through one.

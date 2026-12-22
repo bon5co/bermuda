@@ -221,6 +221,13 @@ One board is enough, so a second `bermuda board` names the one that is open:
 the board is already open in t9: hc attach t9
 ```
 
+That is one for each store. A board's terminal carries the label `bermuda.store`, a
+short hash of the state directory the board shows. With another `BERMUDA_STATE_DIR`
+the same command opens that store's own board, beside the first and named after it
+(`bermuda-board-1f0c2a9e`), and a run is listed in the app's sidebar only under the
+board of the store it is recorded in. A board without the label, from an older
+Bermuda, counts as the one of `~/.bermuda`.
+
 `hc read t9` prints what is on it, and `hc keys t9 6` presses a key in it. The new
 board reads the same store as the caller: `BERMUDA_STATE_DIR` and the other settings
 that say where things are go with it. The caller's thread, name and run do not.
@@ -240,6 +247,11 @@ herdr anything. Where Bermuda has never run it reports an empty store, with
 stderr and exit status 1; a single file that cannot be read is named in `errors`
 and everything else is still there.
 
+The database is opened read-only. The snapshot does not wait for a process that is
+writing, holds none up, and works where the state directory cannot be written. A store
+an older Bermuda wrote is read as it is and not upgraded: what it has no place for is
+empty, and one line in `errors` names `bermuda ensure`, which brings it up to date.
+
 | field | what it holds | bound |
 |-------|---------------|-------|
 | `schema` | `1`; raised when a field changes meaning or goes away | |
@@ -248,19 +260,19 @@ and everything else is still there.
 | `fresh` | there is no store yet | |
 | `scheduler` | `running`, and `stopped` after `bermuda stop` | |
 | `backend` | `name` (`tui` or `hc`) and `reason`, when the environment names one; `error` for a bad `BERMUDA_HERDR` | |
-| `needs_you` | how many runs and checklist items wait on a person, before any bound | |
-| `runs` | newest first: id, job, outcome, park reason, note, start, end, terminal, whether it is a flow run and its steps, space, thread | the newest 50, plus up to 50 running and 50 that need somebody, however old; 40 steps each |
+| `needs_you` | how many runs and checklist items wait on a person: all of them, listed here or not | |
+| `runs` | newest first: id, job, outcome, park reason, note, start, end, terminal, whether it is a flow run and its steps, space, thread | the newest 50, plus up to 50 running and 50 that need somebody, however old; 40 steps each, with `steps_total` when there are more |
 | `jobs` | favorites first: id, name, schedule as the board shows it, enabled, finished, next run, last run | 200 |
 | `flows` | by id: about, input, number of steps, last run; `error` for a file that does not parse | 100 |
 | `threads` | open ones, latest activity first, with their message counts | 50 |
 | `checklists` | those with something open: done, total, blocked, and the open items, blocked ones first | 30, with 40 items each |
 | `alog` | A.LOG entries, newest first | 30 |
-| `totals` | how many jobs, flows, threads, checklists and entries there are before the bounds | |
-| `errors` | files that could not be read | |
+| `totals` | how many runs, jobs, flows, threads, checklists and entries there are before the bounds | |
+| `errors` | files that could not be read, or not in full | |
 
 Any free text is cut at 600 characters. Times are RFC 3339, and `null` where there
 is none: a paused job has no `next_run`, a run still going has no `ended_at`. A
-flow's last run is looked up among the runs listed.
+flow's last run is the last there was, whether or not it is among the runs listed.
 
 A run's `terminal` is the id its agent was given: `hc:t7` under herdr-core,
 `w1:t7` under the herdr TUI. A flow run has none of its own.
