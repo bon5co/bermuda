@@ -6,6 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -111,13 +114,21 @@ type DocSpace struct {
 	Name   string   `json:"name"`
 	Folder string   `json:"folder"`
 	Tabs   []DocTab `json:"tabs"`
+	// fbShown is the name herdr-app derived for a space nobody named, read from
+	// its terminals by ReadAppDoc (R14); "" when there was none to read. It is
+	// not in the document, which only holds the name a person gave.
+	fbShown string
 }
 
-// DisplayName is what herdr-app shows for the space: its name, or the folder's
-// basename when it has none.
+// DisplayName is what herdr-app shows for the space (R14): the name a person
+// gave it, else the one herdr-app derives from where its first terminal is, else
+// the folder's basename for a space with no terminal to read that from.
 func (s DocSpace) DisplayName() string {
 	if s.Name != "" {
 		return s.Name
+	}
+	if s.fbShown != "" {
+		return s.fbShown
 	}
 	if s.Folder != "" {
 		return filepath.Base(s.Folder)
@@ -179,7 +190,67 @@ func (d AppDoc) Locate(terminal string) (DocSpace, DocTab, bool) {
 	return DocSpace{}, DocTab{}, false
 }
 
-// ReadAppDoc reads herdr-app's layout document from the core.
+// fbLabelWhere is the label the core puts on a terminal placed in the layout:
+// "<space> / <tab>", both as herdr-app shows them.
+const fbLabelWhere = "where"
+
+// fbSpaceShown is the name herdr-app shows for a space, read off the "where"
+// label of a live terminal placed in it (R14). The first terminal in layout order
+// that settles it wins; "" when none does.
+//
+// The tab's half is taken off by its known name rather than by looking for a
+// separator, because either half may contain " / " itself. A tab nobody named is
+// shown by its position in the space, counted from 1 (measured on herdr-app
+// 0.1.21). A label that does not end in the tab's name is one the layout has
+// moved on from, and is skipped rather than guessed at.
+func fbSpaceShown(s DocSpace, terms map[string]Terminal) string {
+	for i, tab := range s.Tabs {
+		name := tab.Name
+		if name == "" {
+			name = strconv.Itoa(i + 1)
+		}
+		for _, addr := range tab.Root.Terminals() {
+			t, ok := terms[addr]
+			if !ok || !t.Live() {
+				continue
+			}
+			if space, ok := strings.CutSuffix(t.Label(fbLabelWhere), " / "+name); ok && space != "" {
+				return space
+			}
+		}
+	}
+	return ""
+}
+
+// fbNameSpaces fills in the shown name of every space nobody named. It costs one
+// terminal listing, and only when there is such a space with a terminal in it.
+//
+// Best effort: a name only labels a thread or a column, so a listing that fails
+// leaves the folder's basename and the document stays usable.
+func (h *HC) fbNameSpaces(ctx context.Context, doc *AppDoc) {
+	need := func(s DocSpace) bool {
+		return s.Name == "" && slices.ContainsFunc(s.Tabs, func(t DocTab) bool { return len(t.Root.Terminals()) > 0 })
+	}
+	if !slices.ContainsFunc(doc.Spaces, need) {
+		return
+	}
+	terms, err := h.ListTerminals(ctx, ListOpts{})
+	if err != nil {
+		return
+	}
+	byAddr := make(map[string]Terminal, len(terms))
+	for _, t := range terms {
+		byAddr[t.Address] = t
+	}
+	for i, s := range doc.Spaces {
+		if need(s) {
+			doc.Spaces[i].fbShown = fbSpaceShown(s, byAddr)
+		}
+	}
+}
+
+// ReadAppDoc reads herdr-app's layout document from the core, with the name
+// herdr-app shows for each space nobody named (DisplayName).
 func (h *HC) ReadAppDoc(ctx context.Context) (AppDoc, error) {
 	doc, err := h.DocGet(ctx, AppDocName)
 	if err != nil {
@@ -192,5 +263,6 @@ func (h *HC) ReadAppDoc(ctx context.Context) (AppDoc, error) {
 	if err := json.Unmarshal(doc.Value, &out); err != nil {
 		return AppDoc{}, fmt.Errorf("decode %s document: %w", AppDocName, err)
 	}
+	h.fbNameSpaces(ctx, &out)
 	return out, nil
 }

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/bon5co/bermuda/v3/internal/flow"
+	"github.com/bon5co/bermuda/v3/internal/herdr"
 	"github.com/bon5co/bermuda/v3/internal/runner"
 	"github.com/bon5co/bermuda/v3/internal/store"
 )
@@ -750,9 +751,17 @@ func executePrompt(ctx context.Context, s *store.Store, j store.Job, trigger str
 	// the run ends (R10). A supervisor killed while the agent works then leaves a
 	// "running" row that names its tab and agent, which is what reconcile needs to
 	// find the agent again; with neither, the row can only be orphaned. The same
-	// row, written again: only the two fields are new. Either backend's Launch
-	// ends up here.
+	// row, written again: only the two fields are new.
+	//
+	// Under hc only (R18). Reconcile reads any error from the TUI's agent lookup
+	// as "agent gone", which is right for a row nobody supervises and wrong for
+	// one in flight: a TUI row that named its agent here would be parked as
+	// orphaned by a "bermuda ensure" run while herdr was still coming back up.
+	// The hc lookup tells "gone" from "cannot be asked", so its rows may.
 	r.OnLaunch = func(ctx context.Context, run *runner.Run) {
+		if !herdr.IsHCID(run.TabID) {
+			return
+		}
 		rec := started
 		rec.TabID, rec.AgentName = run.TabID, run.AgentName
 		if err := s.PutRun(ctx, rec); err != nil {

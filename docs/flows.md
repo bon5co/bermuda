@@ -71,6 +71,7 @@ thing anyone does with a new flow is run it to see what happens.
 bermuda flow run triage --input 'PR #431 fails on arm64'
 bermuda flow status <run>       # per-step outcome, duration, and note
 bermuda flow resume <run>       # restart at the step that parked
+bermuda flow close <run>        # close the space a parked run left open
 ```
 
 **The same command for both callers.** There is no agent-only path and no
@@ -185,6 +186,13 @@ line rather than a transcript. The thread carries the evidence.
   know. Herdr refuses to close the last tab in a workspace, so the room outlives
   every tab in it and there is exactly one gesture that ends it. A resume takes
   the verdict back off the label, so a room that says parked is parked.
+- **On herdr-core the gesture is a command.** There a flow's space is Bermuda's
+  own record, not a window, so there is nothing to close by hand: `bermuda flow
+  close <run>` ends the terminals left in the space, drops it and closes its
+  thread. The run stays parked with its verdict. The park message and `bermuda
+  flow status` name the command. It works on the herdr TUI too, where it closes
+  the workspace; a run that is still running is refused, and closing twice says
+  the space is already closed.
 - **Unless the flow says `close_on_park: true`.** A stable line whose parks are
   read from the thread and `bermuda flow status` sets it at the top of the file,
   so a daily run that parks does not leave a window behind. The thread still

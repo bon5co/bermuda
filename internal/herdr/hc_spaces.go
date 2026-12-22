@@ -294,6 +294,11 @@ func (h *HC) WorkspaceRename(ctx context.Context, workspaceID, label string) err
 // close can be repeated: a space whose entry is gone but whose terminals live on
 // is one nobody can find to close again. A space with no entry is the "no such
 // workspace" class, after its labelled terminals have been swept.
+//
+// The one exception to that order is the terminal this very process runs in: a
+// parked run's evidence tab is a shell in the space, and "bermuda flow close"
+// typed there would otherwise end itself halfway and leave the entry behind. That
+// terminal is ended after everything else, the entry included.
 func (h *HC) WorkspaceClose(ctx context.Context, workspaceID string) error {
 	if !IsVirtualSpaceID(workspaceID) {
 		return WorkspaceGoneError(workspaceID)
@@ -303,8 +308,13 @@ func (h *HC) WorkspaceClose(ctx context.Context, workspaceID string) error {
 		return fmt.Errorf("close workspace %s: %w", workspaceID, err)
 	}
 	var failed []error
+	self := ""
 	for _, t := range terms {
 		if !t.Owned() {
+			continue
+		}
+		if t.ID() == SelfID(NameHC) {
+			self = t.Address
 			continue
 		}
 		if err := h.KillOwned(ctx, t.Address); err != nil && !errors.Is(err, ErrNotOwned) {
@@ -330,6 +340,11 @@ func (h *HC) WorkspaceClose(ctx context.Context, workspaceID string) error {
 	})
 	if err != nil {
 		return fmt.Errorf("close workspace %s: %w", workspaceID, err)
+	}
+	if self != "" {
+		if err := h.KillOwned(ctx, self); err != nil {
+			return fmt.Errorf("close workspace %s: could not remove %s: %w", workspaceID, HCID(self), err)
+		}
 	}
 	if !found {
 		return WorkspaceGoneError(workspaceID)
