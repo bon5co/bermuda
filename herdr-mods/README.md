@@ -7,13 +7,18 @@ Bermuda's: the board as a pane, beside your terminals.
 
 | folder | what it adds |
 |--------|--------------|
-| [`bermuda`](bermuda/RECIPE.md) | a pane with what needs you, runs, jobs, threads, checklists and A.LOG |
+| [`bermuda`](bermuda/RECIPE.md) | a pane with what needs you, runs, jobs, threads, checklists, A.LOG and IMPROVE |
+
+A checklist shows every item with its box: ticked, open, waiting on somebody, or dropped.
+
+![A checklist in the Bermuda pane](../assets/app-checklist.png)
 
 ## What you need
 
 - the Herdr app with herdr-core (`hc`). Built and used with 0.1.21 and 0.1.23 on
   macOS; Linux and Windows have not been tried yet
-- Bermuda 4.0.0 or newer:
+- Bermuda 4.1.0 or newer. With 4.0.0 the pane works, but IMPROVE stays empty and
+  checklists show only their open items:
   `go install github.com/bon5co/bermuda/v4/cmd/bermuda@latest`
 
 The pane looks for `bermuda` on the `PATH`, then in `~/.local/bin` and
