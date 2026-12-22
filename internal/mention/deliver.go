@@ -340,10 +340,10 @@ func Report(w io.Writer, r Result) {
 		// thinks it was pushed will sit waiting for an answer to a message nobody
 		// has been handed.
 		fmt.Fprintln(w, "bermuda: warning: @"+name+" delivered to nobody — this thread has "+
-			"no workspace to bound it to, and global reaches everyone or no one. The "+
+			"no space to bound it to, and global reaches everyone or no one. The "+
 			"message is posted, so other agents will read it at leisure, whenever they "+
 			"next run `bermuda thread log`. If it needs attention now, post it in your "+
-			"workspace's thread or name the agents you want.")
+			"space's thread or name the agents you want.")
 	}
 }
 

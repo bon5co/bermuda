@@ -466,7 +466,7 @@ func (s *Store) whyNotWritable(ctx context.Context, id string) error {
 		return err
 	}
 	if closed.Valid {
-		return fmt.Errorf("thread %s is closed: its workspace is gone, so nothing new "+
+		return fmt.Errorf("thread %s is closed: its space is gone, so nothing new "+
 			"can be said in it — `bermuda thread log --thread %s` still reads what was",
 			id, id)
 	}

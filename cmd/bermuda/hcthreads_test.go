@@ -581,7 +581,7 @@ func TestSyncOnHCClosesOnlyHCThreadsOfSpacesThatAreGone(t *testing.T) {
 			t.Errorf("the thread of %q was closed or never opened; open = %v", keep, got)
 		}
 	}
-	if !strings.Contains(out, "workspace gone, thread closed-window closed") || !strings.Contains(out, "thread old-flow closed") {
+	if !strings.Contains(out, "bermuda: space gone, thread closed-window closed") || !strings.Contains(out, "thread old-flow closed") {
 		t.Errorf("output = %q", out)
 	}
 }
@@ -660,7 +660,7 @@ func TestSyncOnHCClosesVanishedRealSpacesButKeepsVirtualOnesWhenTheVirtualRecord
 	if _, ok := got["hc:spa1"]; !ok {
 		t.Errorf("the real spaces still get their threads; open = %v", got)
 	}
-	if !strings.Contains(out, "thread hc:spa9 closed") && !strings.Contains(out, "workspace gone") {
+	if !strings.Contains(out, "thread hc:spa9 closed") && !strings.Contains(out, "space gone") {
 		t.Errorf("output = %q, want the close reported", out)
 	}
 }

@@ -536,7 +536,7 @@ func (r *Runner) ExecuteIn(ctx context.Context, job Job, runID, runDir string) (
 
 	spaceID, err := r.spaceFor(ctx, job)
 	if err != nil {
-		return run, run.fail(fmt.Errorf("ensure workspace: %w", err))
+		return run, run.fail(fmt.Errorf("ensure bermuda's space: %w", err))
 	}
 	if job.feAgain {
 		if err := r.feEndEarlier(ctx, runID, run.AgentName); err != nil {
