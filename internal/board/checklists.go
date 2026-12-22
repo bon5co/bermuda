@@ -10,7 +10,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/bon5co/bermuda/v3/internal/checklist"
+	"github.com/bon5co/bermuda/v4/internal/checklist"
 )
 
 // Each checklist remembers its item identity. CLI numbers refer to page order;

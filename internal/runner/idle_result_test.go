@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/herdrcli"
+	"github.com/bon5co/bermuda/v4/internal/herdrcli"
 )
 
 // idleHerdr is a stand-in herdr binary for promptAndClassify. Every prompt

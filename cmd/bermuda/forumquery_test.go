@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/store"
+	"github.com/bon5co/bermuda/v4/internal/store"
 )
 
 // The read side of the forum, driven through argv the way an agent drives it.

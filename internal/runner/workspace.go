@@ -9,10 +9,10 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/herdr"
-	"github.com/bon5co/bermuda/v3/internal/herdrcli"
-	"github.com/bon5co/bermuda/v3/internal/lockfile"
-	"github.com/bon5co/bermuda/v3/internal/statefs"
+	"github.com/bon5co/bermuda/v4/internal/herdr"
+	"github.com/bon5co/bermuda/v4/internal/herdrcli"
+	"github.com/bon5co/bermuda/v4/internal/lockfile"
+	"github.com/bon5co/bermuda/v4/internal/statefs"
 )
 
 // Owning a space rather than moving into one.

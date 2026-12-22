@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/bon5co/bermuda/v3/internal/herdrcli"
+	"github.com/bon5co/bermuda/v4/internal/herdrcli"
 )
 
 // The error classes the runner and reconcile branch on, as constructors, so

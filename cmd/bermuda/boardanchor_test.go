@@ -3,8 +3,8 @@ package main
 import (
 	"testing"
 
-	"github.com/bon5co/bermuda/v3/internal/herdr"
-	"github.com/bon5co/bermuda/v3/internal/herdr/herdrtest"
+	"github.com/bon5co/bermuda/v4/internal/herdr"
+	"github.com/bon5co/bermuda/v4/internal/herdr/herdrtest"
 )
 
 // The board's anchor (S3.3): under hc it labels its own terminal so runs are

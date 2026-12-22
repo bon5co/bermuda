@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bon5co/bermuda/v3/internal/store"
+	"github.com/bon5co/bermuda/v4/internal/store"
 )
 
 // These tests are about what a step is told and where it is put. A flow's steps

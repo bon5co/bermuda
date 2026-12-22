@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/index"
-	"github.com/bon5co/bermuda/v3/internal/runner"
-	"github.com/bon5co/bermuda/v3/internal/store"
+	"github.com/bon5co/bermuda/v4/internal/index"
+	"github.com/bon5co/bermuda/v4/internal/runner"
+	"github.com/bon5co/bermuda/v4/internal/store"
 )
 
 func indexTestDaemon(t *testing.T) *daemon {

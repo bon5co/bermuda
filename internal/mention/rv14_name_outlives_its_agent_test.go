@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/bon5co/bermuda/v3/internal/herdr/herdrtest"
+	"github.com/bon5co/bermuda/v4/internal/herdr/herdrtest"
 )
 
 // A mention is for an agent. Once the agent has exited and its terminal is back at

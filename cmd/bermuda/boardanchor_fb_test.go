@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/bon5co/bermuda/v3/internal/herdr/herdrtest"
+	"github.com/bon5co/bermuda/v4/internal/herdr/herdrtest"
 )
 
 // The anchor's status report (R12): herdr-app's sidebar nests runs only under a

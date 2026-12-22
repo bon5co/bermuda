@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/herdr"
-	"github.com/bon5co/bermuda/v3/internal/herdrcli"
+	"github.com/bon5co/bermuda/v4/internal/herdr"
+	"github.com/bon5co/bermuda/v4/internal/herdrcli"
 )
 
 // herd is Herd backed by the real herdr CLI.

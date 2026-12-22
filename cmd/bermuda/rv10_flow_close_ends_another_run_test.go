@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/herdr/herdrtest"
-	"github.com/bon5co/bermuda/v3/internal/runner"
-	"github.com/bon5co/bermuda/v3/internal/store"
+	"github.com/bon5co/bermuda/v4/internal/herdr/herdrtest"
+	"github.com/bon5co/bermuda/v4/internal/runner"
+	"github.com/bon5co/bermuda/v4/internal/store"
 )
 
 // R15: closing the space of a run a second time "says it is already closed and

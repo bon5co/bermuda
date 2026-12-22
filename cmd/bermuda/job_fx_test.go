@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/herdr/herdrtest"
-	"github.com/bon5co/bermuda/v3/internal/runner"
-	"github.com/bon5co/bermuda/v3/internal/store"
+	"github.com/bon5co/bermuda/v4/internal/herdr/herdrtest"
+	"github.com/bon5co/bermuda/v4/internal/runner"
+	"github.com/bon5co/bermuda/v4/internal/store"
 )
 
 // R10: a run's row says where its agent is as soon as there is one. The shape

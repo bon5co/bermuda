@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/lockfile"
-	"github.com/bon5co/bermuda/v3/internal/statefs"
-	"github.com/bon5co/bermuda/v3/internal/store"
-	"github.com/bon5co/bermuda/v3/internal/version"
+	"github.com/bon5co/bermuda/v4/internal/lockfile"
+	"github.com/bon5co/bermuda/v4/internal/statefs"
+	"github.com/bon5co/bermuda/v4/internal/store"
+	"github.com/bon5co/bermuda/v4/internal/version"
 )
 
 // A rebuilt bermuda does not reach the fleet until the pair is restarted, and

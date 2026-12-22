@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bon5co/bermuda/v3/internal/herdrcli"
+	"github.com/bon5co/bermuda/v4/internal/herdrcli"
 )
 
 // fakeSpaceServer is a herdr stand-in that answers `workspace get` per id: the

@@ -9,7 +9,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/bon5co/bermuda/v3/internal/alog"
+	"github.com/bon5co/bermuda/v4/internal/alog"
 )
 
 const alogUsage = `usage: bermuda alog <list|read|write|edit|path>

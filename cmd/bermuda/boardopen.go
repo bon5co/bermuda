@@ -7,8 +7,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/herdrcli"
-	"github.com/bon5co/bermuda/v3/internal/runner"
+	"github.com/bon5co/bermuda/v4/internal/herdrcli"
+	"github.com/bon5co/bermuda/v4/internal/runner"
 	"github.com/charmbracelet/x/term"
 )
 

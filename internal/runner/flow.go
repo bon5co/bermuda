@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/flow"
-	"github.com/bon5co/bermuda/v3/internal/statefs"
-	"github.com/bon5co/bermuda/v3/internal/store"
+	"github.com/bon5co/bermuda/v4/internal/flow"
+	"github.com/bon5co/bermuda/v4/internal/statefs"
+	"github.com/bon5co/bermuda/v4/internal/store"
 )
 
 // A flow is a declared sequence of steps, run in series.

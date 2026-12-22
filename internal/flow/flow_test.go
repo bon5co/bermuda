@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bon5co/bermuda/v3/internal/store"
+	"github.com/bon5co/bermuda/v4/internal/store"
 )
 
 // write puts a flow file in a temporary directory and returns the directory.

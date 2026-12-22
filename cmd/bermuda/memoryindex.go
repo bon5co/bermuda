@@ -12,7 +12,7 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/index"
+	"github.com/bon5co/bermuda/v4/internal/index"
 )
 
 // The searchable half of the memory layer.

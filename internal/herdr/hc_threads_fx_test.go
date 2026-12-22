@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/herdr/herdrtest"
+	"github.com/bon5co/bermuda/v4/internal/herdr/herdrtest"
 )
 
 // R7 (S2.7): the 20 s cap on one target is a deadline. An attempt still in

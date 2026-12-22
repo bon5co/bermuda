@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/herdr"
+	"github.com/bon5co/bermuda/v4/internal/herdr"
 )
 
 // tabTitle is what a bermuda-only tab is called.

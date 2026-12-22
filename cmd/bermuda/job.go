@@ -12,10 +12,10 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/flow"
-	"github.com/bon5co/bermuda/v3/internal/herdr"
-	"github.com/bon5co/bermuda/v3/internal/runner"
-	"github.com/bon5co/bermuda/v3/internal/store"
+	"github.com/bon5co/bermuda/v4/internal/flow"
+	"github.com/bon5co/bermuda/v4/internal/herdr"
+	"github.com/bon5co/bermuda/v4/internal/runner"
+	"github.com/bon5co/bermuda/v4/internal/store"
 )
 
 // jobFlags is the full editable surface of a job, shared by add and edit so

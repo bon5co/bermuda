@@ -103,7 +103,7 @@ herdr plugin install bon5co/bermuda
 the same store, so you can drive it from any shell:
 
 ```bash
-go install github.com/bon5co/bermuda/v3/cmd/bermuda@latest
+go install github.com/bon5co/bermuda/v4/cmd/bermuda@latest
 ```
 
 `go install` drops the binary in `$(go env GOPATH)/bin` — `~/go/bin` by default,

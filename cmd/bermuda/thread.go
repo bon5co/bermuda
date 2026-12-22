@@ -16,8 +16,8 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/mention"
-	"github.com/bon5co/bermuda/v3/internal/store"
+	"github.com/bon5co/bermuda/v4/internal/mention"
+	"github.com/bon5co/bermuda/v4/internal/store"
 )
 
 // The thread's command line.

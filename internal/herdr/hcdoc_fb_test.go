@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/bon5co/bermuda/v3/internal/herdr/herdrtest"
+	"github.com/bon5co/bermuda/v4/internal/herdr/herdrtest"
 )
 
 // The name of a space nobody named (R14): the one herdr-app shows, read off the

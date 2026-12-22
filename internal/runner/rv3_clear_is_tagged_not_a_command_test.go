@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bon5co/bermuda/v3/internal/herdr"
-	"github.com/bon5co/bermuda/v3/internal/herdr/herdrtest"
+	"github.com/bon5co/bermuda/v4/internal/herdr"
+	"github.com/bon5co/bermuda/v4/internal/herdr/herdrtest"
 )
 
 // RV3: "hc send" run inside an hc terminal wraps what it types into an agent as

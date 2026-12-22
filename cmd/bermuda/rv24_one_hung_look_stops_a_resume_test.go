@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"github.com/bon5co/bermuda/v3/internal/flow"
-	"github.com/bon5co/bermuda/v3/internal/herdr/herdrtest"
-	"github.com/bon5co/bermuda/v3/internal/store"
+	"github.com/bon5co/bermuda/v4/internal/flow"
+	"github.com/bon5co/bermuda/v4/internal/herdr/herdrtest"
+	"github.com/bon5co/bermuda/v4/internal/store"
 )
 
 // R32: "Any other failure is retried briefly and then fails the step or the resume with

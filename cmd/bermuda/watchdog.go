@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/lockfile"
-	"github.com/bon5co/bermuda/v3/internal/statefs"
+	"github.com/bon5co/bermuda/v4/internal/lockfile"
+	"github.com/bon5co/bermuda/v4/internal/statefs"
 )
 
 // Bermuda keeps two processes alive that watch each other: the scheduler,

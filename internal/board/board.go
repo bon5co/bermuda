@@ -12,16 +12,16 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/bon5co/bermuda/v3/internal/alog"
-	"github.com/bon5co/bermuda/v3/internal/checklist"
-	"github.com/bon5co/bermuda/v3/internal/filecache"
-	"github.com/bon5co/bermuda/v3/internal/flow"
-	"github.com/bon5co/bermuda/v3/internal/herdrcli"
-	"github.com/bon5co/bermuda/v3/internal/improve"
-	"github.com/bon5co/bermuda/v3/internal/index"
-	"github.com/bon5co/bermuda/v3/internal/memory"
-	"github.com/bon5co/bermuda/v3/internal/mention"
-	"github.com/bon5co/bermuda/v3/internal/store"
+	"github.com/bon5co/bermuda/v4/internal/alog"
+	"github.com/bon5co/bermuda/v4/internal/checklist"
+	"github.com/bon5co/bermuda/v4/internal/filecache"
+	"github.com/bon5co/bermuda/v4/internal/flow"
+	"github.com/bon5co/bermuda/v4/internal/herdrcli"
+	"github.com/bon5co/bermuda/v4/internal/improve"
+	"github.com/bon5co/bermuda/v4/internal/index"
+	"github.com/bon5co/bermuda/v4/internal/memory"
+	"github.com/bon5co/bermuda/v4/internal/mention"
+	"github.com/bon5co/bermuda/v4/internal/store"
 )
 
 // refreshInterval is how often the board re-reads the store. The board is

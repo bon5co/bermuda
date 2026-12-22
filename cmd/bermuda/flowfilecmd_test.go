@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bon5co/bermuda/v3/internal/flow"
+	"github.com/bon5co/bermuda/v4/internal/flow"
 )
 
 // The read-only half of the flow file verbs: list, show, edit.

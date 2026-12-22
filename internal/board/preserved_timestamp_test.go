@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/alog"
-	"github.com/bon5co/bermuda/v3/internal/checklist"
-	"github.com/bon5co/bermuda/v3/internal/improve"
-	"github.com/bon5co/bermuda/v3/internal/memory"
+	"github.com/bon5co/bermuda/v4/internal/alog"
+	"github.com/bon5co/bermuda/v4/internal/checklist"
+	"github.com/bon5co/bermuda/v4/internal/improve"
+	"github.com/bon5co/bermuda/v4/internal/memory"
 )
 
 // Timestamp-preserving sync/restore and coarse-mtime filesystems must not

@@ -5,7 +5,7 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/bon5co/bermuda/v3/internal/mention"
+	"github.com/bon5co/bermuda/v4/internal/mention"
 )
 
 // Showing who a message was addressed to.

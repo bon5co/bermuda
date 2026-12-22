@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/bon5co/bermuda/v3/internal/herdr"
-	"github.com/bon5co/bermuda/v3/internal/herdr/herdrtest"
+	"github.com/bon5co/bermuda/v4/internal/herdr"
+	"github.com/bon5co/bermuda/v4/internal/herdr/herdrtest"
 )
 
 // R4 (S2.6): a mention resolves in two tiers. Tier 1 is the registered name,

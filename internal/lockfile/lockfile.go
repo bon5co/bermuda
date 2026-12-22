@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/statefs"
+	"github.com/bon5co/bermuda/v4/internal/statefs"
 )
 
 // Lock is a held single-instance lock.

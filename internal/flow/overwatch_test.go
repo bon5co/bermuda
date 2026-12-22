@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/store"
+	"github.com/bon5co/bermuda/v4/internal/store"
 )
 
 // Every flow has an overwatch. A file that declares none is not a flow nobody

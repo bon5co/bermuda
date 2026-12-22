@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/herdrcli"
+	"github.com/bon5co/bermuda/v4/internal/herdrcli"
 )
 
 // A virtual space (S4.1) is bermuda's own grouping of terminals: it has no

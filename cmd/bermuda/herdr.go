@@ -8,7 +8,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/bon5co/bermuda/v3/internal/herdr"
+	"github.com/bon5co/bermuda/v4/internal/herdr"
 )
 
 // hrdBackend is the herdr backend this process talks to: herdr.Select's answer,

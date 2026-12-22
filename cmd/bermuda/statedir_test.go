@@ -5,10 +5,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bon5co/bermuda/v3/internal/alog"
-	"github.com/bon5co/bermuda/v3/internal/flow"
-	"github.com/bon5co/bermuda/v3/internal/improve"
-	"github.com/bon5co/bermuda/v3/internal/memory"
+	"github.com/bon5co/bermuda/v4/internal/alog"
+	"github.com/bon5co/bermuda/v4/internal/flow"
+	"github.com/bon5co/bermuda/v4/internal/improve"
+	"github.com/bon5co/bermuda/v4/internal/memory"
 )
 
 // The state directory is the one thing every part of bermuda has to agree on.

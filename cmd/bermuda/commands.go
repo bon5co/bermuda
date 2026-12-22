@@ -10,14 +10,14 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/alog"
-	"github.com/bon5co/bermuda/v3/internal/board"
-	"github.com/bon5co/bermuda/v3/internal/herdrcli"
-	"github.com/bon5co/bermuda/v3/internal/improve"
-	"github.com/bon5co/bermuda/v3/internal/index"
-	"github.com/bon5co/bermuda/v3/internal/runner"
-	"github.com/bon5co/bermuda/v3/internal/store"
-	tokens "github.com/bon5co/bermuda/v3/internal/usage"
+	"github.com/bon5co/bermuda/v4/internal/alog"
+	"github.com/bon5co/bermuda/v4/internal/board"
+	"github.com/bon5co/bermuda/v4/internal/herdrcli"
+	"github.com/bon5co/bermuda/v4/internal/improve"
+	"github.com/bon5co/bermuda/v4/internal/index"
+	"github.com/bon5co/bermuda/v4/internal/runner"
+	"github.com/bon5co/bermuda/v4/internal/store"
+	tokens "github.com/bon5co/bermuda/v4/internal/usage"
 )
 
 // openStore opens the store in the state directory.

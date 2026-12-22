@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/bon5co/bermuda/v3/internal/filecache"
+	"github.com/bon5co/bermuda/v4/internal/filecache"
 )
 
 // A relative current-directory override is accepted by Dir and ReadCached.

@@ -11,7 +11,7 @@ import (
 
 	"github.com/charmbracelet/x/term"
 
-	"github.com/bon5co/bermuda/v3/internal/herdr"
+	"github.com/bon5co/bermuda/v4/internal/herdr"
 )
 
 // runAnchorTimeout bounds the two label calls: the board is starting up or

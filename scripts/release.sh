@@ -40,7 +40,7 @@ go_checks() {
   go vet ./...
   env -u BERMUDA_STATE_DIR HOME="$scratch/home" \
     GOPATH="$test_gopath" GOCACHE="$test_gocache" go test ./...
-  go build -ldflags "-X github.com/bon5co/bermuda/v3/internal/version.Tag=$tag" \
+  go build -ldflags "-X github.com/bon5co/bermuda/v4/internal/version.Tag=$tag" \
     -o "$scratch/bermuda" ./cmd/bermuda
   reported=$("$scratch/bermuda" --version)
   [[ ${reported%%$'\n'*} = "bermuda $tag" ]] || fail "built binary version does not match $tag"

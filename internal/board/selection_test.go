@@ -3,8 +3,8 @@ package board
 import (
 	"testing"
 
-	"github.com/bon5co/bermuda/v3/internal/flow"
-	"github.com/bon5co/bermuda/v3/internal/store"
+	"github.com/bon5co/bermuda/v4/internal/flow"
+	"github.com/bon5co/bermuda/v4/internal/store"
 )
 
 // The cursor is an index into the *filtered* list, so every resolver has to

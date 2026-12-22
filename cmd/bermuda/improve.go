@@ -1,6 +1,6 @@
 package main
 
-import "github.com/bon5co/bermuda/v3/internal/improve"
+import "github.com/bon5co/bermuda/v4/internal/improve"
 
 const improveUsage = `usage: bermuda improve <list|read|write|edit|path>
   list [--json] [--limit 20]        Newest entries first (0 means all)

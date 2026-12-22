@@ -7,7 +7,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/bon5co/bermuda/v3/internal/filecache"
+	"github.com/bon5co/bermuda/v4/internal/filecache"
 )
 
 // Exercise the real board reader with the unnormalised path returned by Dir.

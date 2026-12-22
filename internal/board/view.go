@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/memory"
+	"github.com/bon5co/bermuda/v4/internal/memory"
 )
 
 // Composing the screen: which view is showing, and how the list, inspector, and

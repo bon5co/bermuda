@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/herdr"
+	"github.com/bon5co/bermuda/v4/internal/herdr"
 )
 
 // Telling herdr who this agent is.

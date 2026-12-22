@@ -3,7 +3,7 @@ package main
 import (
 	"testing"
 
-	"github.com/bon5co/bermuda/v3/internal/herdr/herdrtest"
+	"github.com/bon5co/bermuda/v4/internal/herdr/herdrtest"
 )
 
 // "bermuda flow close" on the TUI (R15) closes the space the run left open and no

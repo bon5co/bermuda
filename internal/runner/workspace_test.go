@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bon5co/bermuda/v3/internal/herdrcli"
+	"github.com/bon5co/bermuda/v4/internal/herdrcli"
 )
 
 // fakeSpaces writes a herdr stand-in with a fixed answer for `workspace get`

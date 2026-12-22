@@ -11,7 +11,7 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/checklist"
+	"github.com/bon5co/bermuda/v4/internal/checklist"
 )
 
 // The checklist's command line.

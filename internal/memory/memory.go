@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bon5co/bermuda/v3/internal/filecache"
+	"github.com/bon5co/bermuda/v4/internal/filecache"
 )
 
 // Dir resolves where memory notes live: $BERMUDA_MEMORY_DIR, else memory/

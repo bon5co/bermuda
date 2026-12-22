@@ -11,9 +11,9 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/bon5co/bermuda/v3/internal/alog"
-	"github.com/bon5co/bermuda/v3/internal/checklist"
-	"github.com/bon5co/bermuda/v3/internal/improve"
+	"github.com/bon5co/bermuda/v4/internal/alog"
+	"github.com/bon5co/bermuda/v4/internal/checklist"
+	"github.com/bon5co/bermuda/v4/internal/improve"
 )
 
 // A board is left open in a split for hours, and what it costs while nobody

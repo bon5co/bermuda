@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bon5co/bermuda/v3/internal/herdr/herdrtest"
+	"github.com/bon5co/bermuda/v4/internal/herdr/herdrtest"
 )
 
 const t7JSON = `{"address":"t7","name":"bm-nightly-r1","cwd":"/work","state":"live","turn":2,"parent":"t1",

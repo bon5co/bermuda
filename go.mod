@@ -1,4 +1,4 @@
-module github.com/bon5co/bermuda/v3
+module github.com/bon5co/bermuda/v4
 
 go 1.26.12
 
