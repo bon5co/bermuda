@@ -22,7 +22,10 @@ Top to bottom, in the pane's own surface color (`surface`), text 13 px and 12 px
    why, and one button: **Go to agent**, **Open terminal**, **Resume**, **Run again** or
    **View list**. It shows as many rows as fit in 40% of the pane, up to 5, then "Show 4 more".
    The number counts everything that waits, so under a long list it says "50 of 72 shown here".
-3. **Tabs**, 28 px high: Runs, Jobs, Threads, Checklists, A.LOG. On the right, from 520 px,
+   **Clear**, on the right of its title, empties it. One muted line stays, "38 cleared", with
+   **Show again**.
+3. **Tabs**, 28 px high: Runs, Jobs, Threads, Checklists, A.LOG, IMPROVE. Under
+   440 px Checklists is called Lists. On the right, from 520 px,
    "Scheduler on", and from 640 px Bermuda's version too.
 4. **The list.** Rows are at least 46 px: a mark, a name with its age on the right, and one
    muted line. Runs say what came out ("318 links followed"), or where they stopped
@@ -37,7 +40,9 @@ Top to bottom, in the pane's own surface color (`surface`), text 13 px and 12 px
    to one line.
    A run shows its state, buttons, note, start, length, input, id, steps, and what its steps
    told each other. A job shows its schedule and recent runs, a thread its last 50 messages
-   of the past 7 days, newest first, a checklist its open items.
+   of the past 7 days, newest first, a checklist its whole page with a box
+   for each item, ticked ones checked and muted, and who a blocked one waits on, a lesson
+   its whole text.
 
 It works from 320 px up, in light and dark: every color is a theme color.
 
@@ -62,14 +67,19 @@ answer. Escape keeps the space open. Moving the outline, picking another row, re
 or going to another tab takes the question away with nothing closed, and so does the run
 going on by itself.
 
+**Clear** hides what is in the box and changes nothing in Bermuda: the runs stay parked and
+the checklist items stay blocked. It is remembered in the shared value `bermuda.cleared`, so
+every pane agrees. Anything new shows up, a cleared job's next parked run too. An agent
+sitting at a question is waiting now and stays.
+
 **Keys**, once the pane has the keyboard (click it, or `pane.go`): up, down, `j`, `k` move
 through the red box and the list, with an `accent` outline; Enter opens the outlined row;
 Escape goes back, then drops the outline, then starts the details over on the first row;
-1 to 5 pick a tab. While the question is open, Enter, Escape, left, right and Tab are for it.
+1 to 6 pick a tab. While the question is open, Enter, Escape, left, right and Tab are for it.
 Enter on a button that has the keyboard is that button's alone. The same steps are mod
 commands for `keys.json` or `herdr-app do`: `bermuda.runs`, `jobs`, `threads`,
-`checklists`, `alog`, `next`, `prev`, `open`, `back`, `left`, `right`, `other` (Tab),
-`run`, `go`, `resume`, `close`, `start`, `refresh`, `focus`. `run`, `go`, `resume` and
+`checklists`, `alog`, `improve`, `next`, `prev`, `open`, `back`, `left`, `right`, `other` (Tab),
+`run`, `go`, `resume`, `close`, `start`, `clear`, `uncleared`, `refresh`, `focus`. `run`, `go`, `resume` and
 `close` act on the details shown, whatever has started since.
 
 **Reading.** One `bermuda board --json` every 5 seconds. Every 30 while the pane's tab isn't
@@ -95,7 +105,7 @@ No layout. One mod, `mods/bermuda/`:
 | `client.js` | finding `bermuda`, short commands, long ones, Bermuda's error text |
 | `words.js` | park reasons, ages, times and progress in plain words |
 | `ui.js` | marks, buttons, rows, empty states |
-| `*.svg` | its own icons, 16 px, 1.6 stroke: alert, check, cross, dot, pause, person, spinner |
+| `*.svg` | its own icons, 16 px, 1.6 stroke: alert, box, box-checked, check, cross, dot, pause, person, spinner |
 
 `place` is `"none"` because a board is something you open next to what you are doing. Docking
 it into every layout on first sight would take a third of a window nobody asked to give up.
@@ -113,7 +123,7 @@ the shared value `bermuda.path`; the prop wins over it.
 
 **Programs it runs**, on this computer only, with no network:
 
-- `bermuda board --json`, `thread log`, `flow close` and `start`, through `exec`;
+- `bermuda board --json`, `thread log`, `improve read`, `flow close` and `start`, through `exec`;
 - `bermuda job run` and `flow resume`, which last as long as the work, in a herdr-core
   terminal of their own: `hc run --bg --no-parent` with the label `bermuda.mod=1`, then
   `hc wait`, `hc read` if it failed, and `hc rm`.
@@ -144,10 +154,11 @@ the shared value `bermuda.path`; the prop wins over it.
   after its run was read as done, and by then the same job may have been started again.
 - **Never let a position stand for a run.** The first row is another run a second later.
 - **What it can't do:** start a flow (most need an input), tick a checklist item, write in a
-  thread, or show another machine's Bermuda. IMPROVE, forum and memory stay in `bermuda board`.
+  thread, or show another machine's Bermuda. Forum and memory stay in `bermuda board`.
   Pressing the key twice opens two panes.
 - **Limits:** the snapshot holds the newest 50 runs plus those running or needing you, 40 steps
-  of a run, 200 jobs, 100 flows, 50 threads, 30 checklists and 30 log entries. A list that was
+  of a run, 200 jobs, 100 flows, 50 threads, 30 checklists plus every
+  older one that waits on somebody, 30 log entries and 30 lessons. A list that was
   cut says how many there are, as in "100 of 130 flows".
 - Built and used on macOS with Herdr app 0.1.21 and herdr-core 0.1.23. Linux and Windows follow
   the same API and have not been tried.
@@ -158,7 +169,7 @@ the shared value `bermuda.path`; the prop wins over it.
 - The command palette has "Bermuda", with ⇧⌘J beside it once `keys.json` is merged, and it opens
   the pane on the right.
 - With one parked run, one agent waiting and one checklist item blocked on somebody, the box says
-  "3 need you" in all five tabs, at 320 px and at full width.
+  "3 need you" in all six tabs, at 320 px and at full width.
 - **Run now** shows a turning ring within two seconds, and `bermuda run list` has the run.
 - **Open terminal** on an agent without a pane opens its tab; back in the pane the button now says
   "Go to agent" and goes there.
@@ -167,6 +178,8 @@ the shared value `bermuda.path`; the prop wins over it.
   the fresh question closes nothing, and neither does Enter after moving to another row.
 - With nothing picked, a run that starts goes into the list while the details stay where they
   are, and `herdr-app do bermuda.run` runs the job in the details.
+- **Clear** empties the box and leaves "3 cleared"; `bermuda run list` still has the run parked.
+  **Show again** brings all three back.
 - `node --test herdr-mods/tests/` passes, from the root of the Bermuda repository.
 - With a flow file broken on purpose, **Resume** shows the line Bermuda complains about.
 - With `bermuda` off the `PATH` and in neither usual folder, the pane shows how to install it. With

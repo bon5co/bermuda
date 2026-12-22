@@ -86,7 +86,7 @@ func TestBoardJSONFreshStoreIsReportedNotCreated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, list := range []string{"runs", "jobs", "flows", "threads", "checklists", "alog", "errors"} {
+	for _, list := range []string{"runs", "jobs", "flows", "threads", "checklists", "alog", "improve", "errors"} {
 		if !strings.Contains(string(raw), `"`+list+`":[]`) {
 			t.Errorf("%s is not an empty list in %s", list, raw)
 		}
@@ -427,9 +427,10 @@ func TestBoardJSONIsBounded(t *testing.T) {
 		t.Errorf("a note of 5000 characters came out as %d", len(note))
 	}
 	for name, got := range map[string][3]int{
-		"jobs":       {len(snap.Jobs), boardJSONJobs, snap.Totals.Jobs - boardJSONJobs - 6},
-		"threads":    {len(snap.Threads), boardJSONThreads, snap.Totals.Threads - boardJSONThreads - 6},
-		"checklists": {len(snap.Checklists), boardJSONChecklists, snap.Totals.Checklists - boardJSONChecklists - 2},
+		"jobs":    {len(snap.Jobs), boardJSONJobs, snap.Totals.Jobs - boardJSONJobs - 6},
+		"threads": {len(snap.Threads), boardJSONThreads, snap.Totals.Threads - boardJSONThreads - 6},
+		// One more than the bound: the oldest waits on sam, and one that waits is always listed.
+		"checklists": {len(snap.Checklists), boardJSONChecklists + 1, snap.Totals.Checklists - boardJSONChecklists - 2},
 		"alog":       {len(snap.ALog), boardJSONALog, snap.Totals.ALog - boardJSONALog - 3},
 	} {
 		if got[0] != got[1] || got[2] != 0 {
