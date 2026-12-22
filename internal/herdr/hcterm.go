@@ -228,10 +228,47 @@ func (f *SpaceFinder) appDoc(ctx context.Context) (AppDoc, error) {
 }
 
 // SendResult is hc's answer to a send that was typed.
+//
+// Status and Turn are how things stood when the text went in, not afterwards
+// (measured on hc 0.1.23): Turn counts the turns that had ended by then, so the
+// turn the text starts is Turn+1, and Status is "working" when the text was typed
+// into an agent still busy with an earlier turn.
 type SendResult struct {
+	// Started is true when hc saw the program at work within a few seconds.
 	Started bool            `json:"started"`
 	Status  json.RawMessage `json:"status"`
 	Turn    int             `json:"turn"`
+	// faNotStarted is true when hc answered "started":false, that is, it watched
+	// and saw no work begin. Started alone cannot say so: it is false for null too,
+	// which is a program that reports no status, so nobody can tell (R19).
+	faNotStarted bool
+}
+
+// faReadSendResult reads what "hc send" printed after it typed the text. An
+// answer that cannot be read does not change that the text was typed.
+func faReadSendResult(out []byte) SendResult {
+	var raw struct {
+		Started *bool           `json:"started"`
+		Status  json.RawMessage `json:"status"`
+		Turn    int             `json:"turn"`
+	}
+	if err := json.Unmarshal(out, &raw); err != nil {
+		return SendResult{Started: true}
+	}
+	return SendResult{
+		Started:      raw.Started != nil && *raw.Started,
+		Status:       raw.Status,
+		Turn:         raw.Turn,
+		faNotStarted: raw.Started != nil && !*raw.Started,
+	}
+}
+
+// faStatusWord is the status the program had when the text went in, "" when it
+// reports none.
+func (r SendResult) faStatusWord() string {
+	var word string
+	_ = json.Unmarshal(r.Status, &word)
+	return word
 }
 
 // Send types text into a terminal with "hc send" and presses Enter (S2.7).
@@ -241,30 +278,51 @@ type SendResult struct {
 // every SendRetryEvery for up to SendRetryFor, and never spends more than
 // SendTotal on one target, attempts included. The error from a send that never
 // went through is the last attempt's *CallError, still of kind "unavailable".
+//
+// The text arrives as this process's own message: hc marks it with the terminal
+// it came from when that is an agent's. faSendPrompt is the send that does not.
 func (h *HC) Send(ctx context.Context, target, text string) (SendResult, error) {
+	return h.faSend(ctx, target, text, faSendOpts{attempt: h.callTimeout(), total: h.sendTotal()})
+}
+
+// faSendPrompt types what the runner types: a job prompt, /clear, a resend. It is
+// Send with two differences. The text arrives exactly as given (R13): hc is run
+// without the caller's identity, because marked with a sender "/clear" is a
+// sentence and not a command. And every attempt gets faSendDeadline (R20), one
+// that starts at the very end of the retry window included, so a slow send is not
+// cut after its text went in.
+func (h *HC) faSendPrompt(ctx context.Context, target, text string) (SendResult, error) {
+	attempt := h.faSendDeadline()
+	return h.faSend(ctx, target, text, faSendOpts{
+		attempt: attempt, total: h.sendRetryFor() + attempt, env: faAnonymousEnv(),
+	})
+}
+
+// faSendOpts is what Send and faSendPrompt differ in.
+type faSendOpts struct {
+	attempt time.Duration // bound of one hc send
+	total   time.Duration // bound of all of them together
+	env     []string      // hc's environment; nil is this process's own
+}
+
+func (h *HC) faSend(ctx context.Context, target, text string, opts faSendOpts) (SendResult, error) {
 	start := time.Now()
-	total, retryFor, every := h.sendTotal(), h.sendRetryFor(), h.sendRetryEvery()
+	total, retryFor, every := opts.total, h.sendRetryFor(), h.sendRetryEvery()
 	var lastErr error
 	for {
 		remaining := total - time.Since(start)
 		if remaining <= 0 {
 			return SendResult{}, lastErr
 		}
-		deadline := h.callTimeout()
+		deadline := opts.attempt
 		if remaining < deadline {
 			deadline = remaining
 		}
 		// "--" so text that starts with a dash is text, not an option: hc 0.1.23
 		// answers "send t7 '- fix it'" with a usage error and types nothing.
-		out, err := run(ctx, h.Bin, "", deadline, "send", TrimHCID(target), "--", text)
+		out, err := faRunEnv(ctx, opts.env, h.Bin, "", deadline, "send", TrimHCID(target), "--", text)
 		if err == nil {
-			var res SendResult
-			if jerr := json.Unmarshal(out, &res); jerr != nil {
-				// A send that exited 0 was typed; an answer we cannot read does not
-				// change that.
-				res = SendResult{Started: true}
-			}
-			return res, nil
+			return faReadSendResult(out), nil
 		}
 		lastErr = err
 		if !IsKind(err, "unavailable") {
