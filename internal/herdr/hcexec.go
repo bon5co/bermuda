@@ -25,6 +25,12 @@ const (
 	// DefaultSendTotal ...and never spend more than 20 seconds on one target,
 	// attempts included.
 	DefaultSendTotal = 20 * time.Second
+	// FaDefaultSendDeadline is how long one attempt at a send of the runner's own
+	// (a job prompt, /clear, a resend) gets, in place of DefaultCallTimeout (R20):
+	// hc holds a send until the program's output has been quiet, and a person's
+	// unfinished draft for up to a minute, and a send cut after the text went in
+	// would lose sight of an agent that is at work on it.
+	FaDefaultSendDeadline = 60 * time.Second
 	// DefaultDocAttempts is how many times a read-modify-write of a core
 	// document is tried against concurrent writers before giving up.
 	DefaultDocAttempts = 8
@@ -58,6 +64,9 @@ type HC struct {
 	SendRetryEvery time.Duration
 	SendRetryFor   time.Duration
 	SendTotal      time.Duration
+	// FaSendDeadline bounds one attempt at a send of the runner's own (R20). Zero
+	// means FaDefaultSendDeadline.
+	FaSendDeadline time.Duration
 	// DocAttempts bounds a document read-modify-write. Zero means
 	// DefaultDocAttempts.
 	DocAttempts int
@@ -85,6 +94,9 @@ func (h *HC) sendRetryEvery() time.Duration {
 }
 func (h *HC) sendRetryFor() time.Duration { return orDefault(h.SendRetryFor, DefaultSendRetryFor) }
 func (h *HC) sendTotal() time.Duration    { return orDefault(h.SendTotal, DefaultSendTotal) }
+func (h *HC) faSendDeadline() time.Duration {
+	return orDefault(h.FaSendDeadline, FaDefaultSendDeadline)
+}
 func (h *HC) docAttempts() int {
 	if h.DocAttempts > 0 {
 		return h.DocAttempts
@@ -208,6 +220,30 @@ func errorJSON(raw []byte) (kind, message string, ok bool) {
 // run executes one command and returns its stdout. deadline is this call's own
 // bound; zero means only ctx bounds it (hc wait).
 func run(ctx context.Context, bin string, stdin string, deadline time.Duration, args ...string) ([]byte, error) {
+	return faRunEnv(ctx, nil, bin, stdin, deadline, args...)
+}
+
+// faSenderEnv is the variable hc knows the sender of a message by. When it names
+// a terminal an agent runs in, hc types <hc from="...">text</hc> instead of the
+// text.
+const faSenderEnv = "HC_TERMINAL_ID"
+
+// faAnonymousEnv is this process's environment without faSenderEnv, for a send
+// that has to arrive exactly as it was written (R13).
+func faAnonymousEnv() []string {
+	env := os.Environ()
+	out := make([]string, 0, len(env))
+	for _, kv := range env {
+		if !strings.HasPrefix(kv, faSenderEnv+"=") {
+			out = append(out, kv)
+		}
+	}
+	return out
+}
+
+// faRunEnv is run with an environment of the caller's choosing; nil is this
+// process's own.
+func faRunEnv(ctx context.Context, env []string, bin string, stdin string, deadline time.Duration, args ...string) ([]byte, error) {
 	callCtx := ctx
 	if deadline > 0 {
 		var cancel context.CancelFunc
@@ -215,6 +251,7 @@ func run(ctx context.Context, bin string, stdin string, deadline time.Duration, 
 		defer cancel()
 	}
 	cmd := exec.CommandContext(callCtx, bin, args...)
+	cmd.Env = env
 	cmd.WaitDelay = killWaitDelay
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

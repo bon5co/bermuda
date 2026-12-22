@@ -183,6 +183,20 @@ func (r Rule) ReadStdin() Rule {
 	return r
 }
 
+// FaHeld keeps the rule out of play until the returned function is called. It
+// scripts what happens at a moment ("three seconds after the send, the agent goes
+// to work") where a list of replies scripts what happens at a count, which depends
+// on how often the code under test looks.
+func (r Rule) FaHeld() (release func()) {
+	r.write("held", "1")
+	return func() {
+		// Removing one file is atomic, so a stub running now sees either state.
+		if err := os.Remove(filepath.Join(r.dir, "held")); err != nil {
+			r.f.t.Errorf("herdrtest: release rule: %v", err)
+		}
+	}
+}
+
 func (r Rule) write(name, content string) {
 	r.f.t.Helper()
 	if err := os.WriteFile(filepath.Join(r.dir, name), []byte(content), 0o644); err != nil {
@@ -406,6 +420,7 @@ find_rule() {
   for rd_dir in $newest_first; do
     rd "$rd_dir/kind" k
     [ "$k" = "$fr_kind" ] || continue
+    [ -f "$rd_dir/held" ] && continue
     rd "$rd_dir/key" key
     if [ "$fr_kind" = rpc ]; then
       [ "$fr_key" = "$key" ] || continue

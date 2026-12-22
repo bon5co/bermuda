@@ -491,7 +491,8 @@ func TestAgentGetMapsStatusState(t *testing.T) {
 		{"blocked", "live", "blocked", herdrcli.StatusBlocked},
 		{"done", "live", "done", herdrcli.StatusDone},
 		{"no status reported", "live", "", herdrcli.StatusUnknown},
-		{"a word herdr has no state for", "live", "error", herdrcli.StatusUnknown},
+		{"error: the turn is over and the agent is at rest (R17)", "live", "error", herdrcli.StatusIdle},
+		{"a word nobody knows", "live", "pondering", herdrcli.StatusUnknown},
 		// A finished terminal is done, not an error and not unknown: that is what
 		// ends the runner's watch for a result file.
 		{"finished", "finished", "", herdrcli.StatusDone},
@@ -842,7 +843,8 @@ func TestAgentPromptSettlesOnlyPastTheTurnItStartedAt(t *testing.T) {
 	}
 }
 
-// idle, done and blocked end a turn; working and a missing status do not.
+// idle, done, blocked and error end a turn; working, a missing status and a word
+// nobody knows do not.
 func TestAgentPromptSettledStatuses(t *testing.T) {
 	runTestFast(t)
 	for _, tc := range []struct {
@@ -855,7 +857,8 @@ func TestAgentPromptSettledStatuses(t *testing.T) {
 		{"blocked", true, herdrcli.StatusBlocked},
 		{"working", false, herdrcli.StatusWorking},
 		{"", false, herdrcli.StatusUnknown},
-		{"error", false, herdrcli.StatusUnknown},
+		{"error", true, herdrcli.StatusIdle}, // R17
+		{"pondering", false, herdrcli.StatusUnknown},
 	} {
 		t.Run(tc.status+"_"+fmt.Sprint(tc.settles), func(t *testing.T) {
 			h, fake := fastHC(t)

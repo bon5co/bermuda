@@ -33,6 +33,19 @@ var (
 	// runWaitSlack is how long past its own --timeout an hc wait process may take
 	// before it is killed.
 	runWaitSlack = 10 * time.Second
+	// faStartWindow is how long an agent gets to show that it took a prompt when hc
+	// itself did not see it start: past it the prompt counts as swallowed (R19).
+	// herdr's own "agent prompt --wait" allows the same 5 s. It is also how long an
+	// agent that was busy when the prompt was typed gets to begin on it once the
+	// turn it was busy with has ended.
+	faStartWindow = 5 * time.Second
+	// faLastLook is the least time a look at a terminal gets, so that the one made
+	// as a wait's deadline passes can still be answered.
+	faLastLook = 2 * time.Second
+	// faLaunchLookFor is how long the terminal of an hc run that gave no answer is
+	// looked for (R23), and faLaunchLookEvery the pause between looks.
+	faLaunchLookFor   = 2 * time.Second
+	faLaunchLookEvery = 250 * time.Millisecond
 )
 
 // runPhaseToken is the pane token the runner puts the run's phase in
@@ -58,8 +71,11 @@ const RunBermudaSpaceID = VirtualSpacePrefix + "bermuda"
 // which retries a send to a terminal that is still starting (S2.7).
 //
 // A *Launched comes back only when a terminal exists. Every failure of "hc run"
-// is "create tab: ..." with a nil Launched: a name already held by a live
-// terminal (S3.2) is one of them, and nothing is renamed or retried.
+// is "create tab: ..."; when hc said why, there is no terminal and the Launched is
+// nil: a name already held by a live terminal (S3.2) is one of them, and nothing
+// is renamed or retried. When it was cut, or failed without saying why, the core
+// may have started the program all the same, so the terminal is looked for and
+// returned with the error (R23), for the caller to close.
 func (h *HC) Launch(ctx context.Context, spec LaunchSpec) (*Launched, error) {
 	if spec.Timeout > 0 {
 		var cancel context.CancelFunc
@@ -74,7 +90,13 @@ func (h *HC) Launch(ctx context.Context, spec LaunchSpec) (*Launched, error) {
 	anchor := h.runAnchor(ctx)
 	out, err := h.hc(ctx, runLaunchArgs(spec, anchor)...)
 	if err != nil {
-		return nil, fmt.Errorf("create tab: %w", err)
+		var launched *Launched
+		if faLaunchUnanswered(err) {
+			// By the run's label as well: the name alone could be another run's, which
+			// is then what kept this one from starting.
+			launched, _ = h.faFindLaunched(ctx, spec, func(t Terminal) bool { return t.Labels[LabelRun] == spec.RunID })
+		}
+		return launched, fmt.Errorf("create tab: %w", err)
 	}
 	var started struct {
 		Address string `json:"address"`
@@ -83,14 +105,52 @@ func (h *HC) Launch(ctx context.Context, spec LaunchSpec) (*Launched, error) {
 		// hc said it ran the program but not where. The name is what it was
 		// started under, so look it up rather than leave a terminal nobody can
 		// close.
-		t, gerr := h.GetTerminal(ctx, spec.AgentName)
+		launched, gerr := h.faFindLaunched(ctx, spec, func(Terminal) bool { return true })
 		if gerr != nil {
 			return nil, fmt.Errorf("create tab: hc run answered without a terminal address (%s): %w", runDescribeOutput(out), gerr)
 		}
-		started.Address = t.Address
+		return launched, nil
 	}
 	id := HCID(started.Address)
 	return &Launched{PaneID: id, TabID: id}, nil
+}
+
+// faLaunchUnanswered reports whether an hc run failed without hc having said what
+// became of it: the call was cut (its deadline, or the caller's context), or it
+// exited with an error nobody can read. An error hc names (name_taken, ...) is an
+// answer, and a program that could not be started at all asked the core nothing.
+func faLaunchUnanswered(err error) bool {
+	var ce *CallError
+	if !errors.As(err, &ce) {
+		return false
+	}
+	// A cut call has no exit status and a kind of ours; the same words with an
+	// exit status are hc's own answer.
+	cut := ce.ExitCode < 0 && (ce.Kind == "timeout" || ce.Kind == "cancelled")
+	return cut || ce.Kind == ""
+}
+
+// faFindLaunched looks for the terminal an hc run may have started without naming
+// it: the one with the run's agent name, if ours accepts it. It returns the last
+// look's error when there is none.
+//
+// ctx may be what cut the launch, so the search does not end with it. It has its
+// own bounds: looks are started for faLaunchLookFor, because the core can be a
+// little behind the call that was cut, and each has the usual call deadline.
+func (h *HC) faFindLaunched(ctx context.Context, spec LaunchSpec, ours func(Terminal) bool) (*Launched, error) {
+	ctx = context.WithoutCancel(ctx)
+	for start := time.Now(); ; time.Sleep(faLaunchLookEvery) {
+		t, err := h.GetTerminal(ctx, spec.AgentName)
+		if err == nil && t.Address != "" && ours(t) {
+			return &Launched{PaneID: t.ID(), TabID: t.ID()}, nil
+		}
+		if time.Since(start)+faLaunchLookEvery > faLaunchLookFor {
+			if err == nil {
+				err = fmt.Errorf("terminal %s is not this run's", t.ID())
+			}
+			return nil, err
+		}
+	}
 }
 
 func runDescribeOutput(out []byte) string {
@@ -296,6 +356,10 @@ func (h *HC) runAddress(ctx context.Context, target string) (string, error) {
 // agent's reported state for a live terminal, unknown when it reports none, and
 // done for a finished terminal. A finished terminal is not an error: it is what
 // ends the runner's watch for a result file.
+//
+// "error" is hc's fifth state, one herdr has no word for: the turn ended on an API
+// error or a quota refusal. The agent is at rest and can be prompted again, which
+// is what idle means, so it is idle from here on (R17).
 func runStatusOf(t Terminal) herdrcli.AgentStatus {
 	if !t.Live() {
 		return herdrcli.StatusDone
@@ -304,7 +368,7 @@ func runStatusOf(t Terminal) herdrcli.AgentStatus {
 		return herdrcli.StatusUnknown
 	}
 	switch t.Status.State {
-	case "idle":
+	case "idle", "error":
 		return herdrcli.StatusIdle
 	case "working":
 		return herdrcli.StatusWorking
@@ -361,36 +425,179 @@ func runAgentOf(t Terminal) *herdrcli.Agent {
 
 // AgentPrompt submits a prompt and waits for the turn to settle (S3.5).
 //
-// It records the terminal's turn T, types the prompt with the S2.7 send rule,
-// and then waits until the turn is past T and the status is idle, done or
-// blocked, returning that status. Past T because "hc wait" answers idle at turn
-// 0 for an agent that has been launched but has not begun its task (spec
-// section 0): for the first prompt of a fresh agent that is "settled only when
-// turn >= 1".
+// It types the prompt with the S2.7 retry rule, exactly as given (R13), and then
+// waits until the turn that prompt started has ended with the agent idle, done or
+// blocked, returning that status. Which turn that is, is faPromptWatch's to say; an
+// idle agent on the turn it was already on is not it, because hc reports idle at
+// turn 0 for an agent that has been launched but has not begun its task (spec
+// section 0).
 //
 // timeout is how long the agent may take once the prompt is typed; 0 means only
 // ctx bounds it. When it passes the error is *herdrcli.Error{Code:"timeout"}
 // and the status returned is the last one seen, which is what the runner needs
-// to tell a blocked agent from a slow one. When retries of "unavailable" end
-// without the text having been typed the error is Code "agent_prompt_stalled",
-// which the runner answers by sending again. A send that failed any other way,
-// or was cancelled, is passed on as it is.
+// to tell a blocked agent from a slow one.
+//
+// Code "agent_prompt_stalled" is a prompt that has to be sent again: hc could not
+// be got to type it at all, or typed it and the agent never began on it (R19).
+// Before sending it again, FaPromptResume says whether the agent began after all.
+// A send that failed any other way, or was cancelled, is passed on as it is.
 func (h *HC) AgentPrompt(ctx context.Context, target, text string, timeout time.Duration) (herdrcli.AgentStatus, error) {
-	t, err := h.runResolve(ctx, target)
+	t, err := h.faResolve(ctx, target, h.sendRetryEvery(), time.Now().Add(h.sendRetryFor()))
 	if err != nil {
-		return herdrcli.StatusUnknown, err
+		if herdrcli.Code(err, CodeAgentGone) || ctx.Err() != nil {
+			return herdrcli.StatusUnknown, err
+		}
+		return herdrcli.StatusUnknown, faStalled(nil, "%s could not be looked up, nothing was typed: %v", target, err)
 	}
-	before := t.Turn
-	if _, err := h.Send(ctx, t.Address, text); err != nil {
+	sent, err := h.faSendPrompt(ctx, t.Address, text)
+	if err != nil {
 		if IsKind(err, "unavailable") {
-			return herdrcli.StatusUnknown, PromptStalledError("%s is not accepting input, nothing was typed: %v", target, err)
+			return herdrcli.StatusUnknown, faStalled(nil, "%s is not accepting input, nothing was typed: %v", target, err)
 		}
 		return herdrcli.StatusUnknown, err
 	}
-	last, err := h.runSettle(ctx, t.Address, timeout, func(t Terminal) bool {
+	return h.faSettlePrompt(ctx, target, t, faWatchPrompt(t, sent), timeout)
+}
+
+// FaPromptResume is asked before a prompt that AgentPrompt reported as stalled is
+// sent again. If the agent has begun on it in the meantime, it waits for the turn
+// as AgentPrompt would have and returns what AgentPrompt would have. If not, it
+// returns an error of the same class, "agent_prompt_stalled", at once: sending
+// again is safe.
+func (h *HC) FaPromptResume(ctx context.Context, target string, stalled error, timeout time.Duration) (herdrcli.AgentStatus, error) {
+	var s *faStall
+	if !errors.As(stalled, &s) || s.sent == nil {
+		return herdrcli.StatusUnknown, stalled // nothing was typed, so nothing can have begun
+	}
+	return h.faSettlePrompt(ctx, target, s.sent.seen, faPromptWatch{ended: s.sent.ended, unproven: true, startBy: time.Now()}, timeout)
+}
+
+// faStall is a stalled prompt: the class the runner resends on, and, when the text
+// was typed, what is needed to recognise a turn that began late.
+type faStall struct {
+	err  *herdrcli.Error
+	sent *faSent // nil: nothing was typed
+}
+
+type faSent struct {
+	seen  Terminal // the terminal as last seen
+	ended int      // the turns that had ended when the text went in
+}
+
+func (s *faStall) Error() string { return s.err.Error() }
+func (s *faStall) Unwrap() error { return s.err }
+
+func faStalled(sent *faSent, format string, args ...any) error {
+	return &faStall{err: PromptStalledError(format, args...), sent: sent}
+}
+
+// faPromptWatch follows one prompt from the moment it was typed and says when the
+// turn it started is over.
+//
+// hc's turn number goes up when a turn ends, not when it begins (measured on hc
+// 0.1.23; a turn that ends blocked or in error counts too). So the prompt's turn is
+// over when the number is past what it was when the text went in. Two things can
+// make that number mislead, and each has a field: the agent may never have begun on
+// the prompt, and it may have been busy with something else when it was typed.
+type faPromptWatch struct {
+	// ended is how many turns had ended when the text went in.
+	ended int
+	// unproven: hc watched the agent after typing and did not see it start. Until a
+	// sign that it did, the prompt may have been swallowed; by startBy it was.
+	unproven bool
+	startBy  time.Time
+	// behind: the text was typed into an agent at work on an earlier turn. The next
+	// turn to end is that one. The agent may have taken our text into it (claude
+	// does, measured: one turn for both), or may go on to a turn of its own for it,
+	// after a moment at rest that looks just like the end of the work. nextBy is
+	// when that moment has lasted too long for a second turn to be coming.
+	behind bool
+	nextBy time.Time
+	// restedAt is the turn count at that moment.
+	restedAt int
+}
+
+// faWatchPrompt is the watch for a prompt that hc says it typed into a terminal
+// last seen as t.
+//
+// The count to start from is the one hc took as the text went in, not the one read
+// before the send: an earlier turn can end in between, and its end would then be
+// taken for ours (H3 of the review). An agent at rest at that moment begins on the
+// prompt with its next turn; one at work was behind on it.
+func faWatchPrompt(t Terminal, sent SendResult) faPromptWatch {
+	w := faPromptWatch{ended: t.Turn, unproven: sent.faNotStarted}
+	switch word := sent.faStatusWord(); {
+	case word == "":
+		// It reports no status: there is no saying what it was doing.
+	case word != "working":
+		w.ended = max(t.Turn, sent.Turn)
+	case sent.Turn == t.Turn || runStatusOf(t) == herdrcli.StatusWorking:
+		w.behind, w.ended = true, max(t.Turn, sent.Turn)
+	}
+	return w
+}
+
+// look judges one look at the terminal.
+func (w *faPromptWatch) look(t Terminal, now time.Time, deadline time.Time) faVerdict {
+	if !t.Live() {
 		// A terminal that has ended settles whatever its turn: nothing more can
 		// happen in it.
-		return !t.Live() || (t.Turn > before && runSettled(runStatusOf(t)))
+		return faVerdict{done: true}
+	}
+	status := runStatusOf(t)
+	if w.unproven {
+		if w.startBy.IsZero() {
+			w.startBy = faSooner(now.Add(faStartWindow), deadline)
+		}
+		switch {
+		case t.Turn > w.ended, status == herdrcli.StatusWorking:
+			w.unproven = false
+		case status == herdrcli.StatusBlocked:
+			// It went from idle straight to a question. That ends no turn (measured),
+			// so waiting for one would wait for the person's answer.
+			return faVerdict{done: true}
+		case !now.Before(w.startBy):
+			return faVerdict{err: faStalled(&faSent{seen: t, ended: w.ended},
+				"%s was typed the prompt but did not start on it", t.ID())}
+		default:
+			return faVerdict{again: w.startBy.Sub(now)}
+		}
+	}
+	if t.Turn <= w.ended {
+		return faVerdict{}
+	}
+	if !w.behind || status == herdrcli.StatusBlocked {
+		return faVerdict{done: runSettled(status)}
+	}
+	switch {
+	case status == herdrcli.StatusWorking:
+		// The earlier turn is over and this is the next: the prompt's own.
+		w.behind, w.ended = false, t.Turn
+		return faVerdict{}
+	case !runSettled(status):
+		return faVerdict{}
+	case w.nextBy.IsZero():
+		w.nextBy, w.restedAt = faSooner(now.Add(faStartWindow), deadline), t.Turn
+	}
+	if t.Turn > w.restedAt || !now.Before(w.nextBy) {
+		return faVerdict{done: true}
+	}
+	return faVerdict{again: w.nextBy.Sub(now)}
+}
+
+// faSooner is t, or the deadline when there is one and it comes first.
+func faSooner(t, deadline time.Time) time.Time {
+	if !deadline.IsZero() && deadline.Before(t) {
+		return deadline
+	}
+	return t
+}
+
+// faSettlePrompt waits for the end of the turn w follows.
+func (h *HC) faSettlePrompt(ctx context.Context, target string, t Terminal, w faPromptWatch, timeout time.Duration) (herdrcli.AgentStatus, error) {
+	deadline := faDeadline(timeout)
+	last, err := h.faSettle(ctx, t, deadline, func(t Terminal, now time.Time) faVerdict {
+		return w.look(t, now, deadline)
 	})
 	return runOutcome(target, timeout, last, err)
 }
@@ -400,9 +607,13 @@ func (h *HC) AgentPrompt(ctx context.Context, target, text string, timeout time.
 // A terminal that has ended counts as done; one that ended while the caller
 // waited for something else is an error, since it can never get there.
 func (h *HC) AgentWait(ctx context.Context, target string, timeout time.Duration, until ...herdrcli.AgentStatus) error {
-	t, err := h.runResolve(ctx, target)
+	deadline := faDeadline(timeout)
+	t, err := h.faResolve(ctx, target, runWaitPoll, deadline)
 	if err != nil {
-		return err
+		if herdrcli.Code(err, CodeAgentGone) || ctx.Err() != nil {
+			return err
+		}
+		return TimeoutError("%s could not be looked up within %s: %v", target, timeout, err)
 	}
 	want := func(s herdrcli.AgentStatus) bool {
 		if len(until) == 0 {
@@ -415,87 +626,144 @@ func (h *HC) AgentWait(ctx context.Context, target string, timeout time.Duration
 		}
 		return false
 	}
-	last, err := h.runSettle(ctx, t.Address, timeout, func(t Terminal) bool { return want(runStatusOf(t)) })
+	last, err := h.faSettle(ctx, t, deadline, func(t Terminal, _ time.Time) faVerdict {
+		return faVerdict{done: want(runStatusOf(t))}
+	})
 	_, err = runOutcome(target, timeout, last, err)
 	return err
 }
 
-// runOutcome words what runSettle ended with. A timeout carries the last status
+// runOutcome words what faSettle ended with. A timeout carries the last status
 // seen; every other failure carries none.
 func runOutcome(target string, timeout time.Duration, last Terminal, err error) (herdrcli.AgentStatus, error) {
+	var late *faTimedOut
 	switch {
 	case err == nil:
 		return runStatusOf(last), nil
-	case errors.Is(err, errRunTimedOut):
+	case errors.As(err, &late):
+		if late.look != nil {
+			return runStatusOf(last), TimeoutError("%s did not settle within %s (the last look at it failed: %v)", target, timeout, late.look)
+		}
 		return runStatusOf(last), TimeoutError("%s did not settle within %s", target, timeout)
 	}
 	return herdrcli.StatusUnknown, err
 }
 
-var errRunTimedOut = errors.New("deadline passed")
+// faTimedOut is a wait whose deadline passed. look is why the last look at the
+// terminal failed, when it did.
+type faTimedOut struct{ look error }
 
-// runSettle watches a terminal until done reports true, and returns it as last
+func (e *faTimedOut) Error() string { return "deadline passed" }
+
+// faDeadline is when a wait of this length ends; the zero time for a timeout of 0,
+// which is no deadline (R8).
+func faDeadline(timeout time.Duration) time.Time {
+	if timeout <= 0 {
+		return time.Time{}
+	}
+	return time.Now().Add(timeout)
+}
+
+// faResolve is runResolve for a caller that is about to wait: a look that failed
+// says nothing about the agent, so it is made again, every so often, until by
+// (the zero time: for as long as ctx lasts). Only the "gone" class is an answer
+// (R19).
+func (h *HC) faResolve(ctx context.Context, target string, every time.Duration, by time.Time) (Terminal, error) {
+	for {
+		t, err := h.runResolve(ctx, target)
+		if err == nil || herdrcli.Code(err, CodeAgentGone) {
+			return t, err
+		}
+		if !by.IsZero() && time.Now().Add(every).After(by) {
+			return Terminal{}, err
+		}
+		select {
+		case <-ctx.Done():
+			return Terminal{}, ctx.Err()
+		case <-time.After(every):
+		}
+	}
+}
+
+// faVerdict is what one look at a terminal decided. The zero value is "not yet".
+type faVerdict struct {
+	done  bool
+	err   error         // ends the wait, with this error
+	again time.Duration // when set, look again within this
+}
+
+// faSettle watches a terminal until judge is done with it, and returns it as last
 // seen. It is "hc wait" to block and terminal.get to know: wait is what stops
 // the loop spinning while an agent works, but its answer is not read (its status
 // is a bare word where a terminal's is an object, and a check-in exits 0 with
 // nothing decided), so the truth comes from the terminal itself every time.
 //
-// It fails with errRunTimedOut at the deadline (timeout 0: never), with the
-// "gone" class when the terminal disappears, with ctx's error when ctx ends,
-// and when the terminal has ended without done ever becoming true.
-func (h *HC) runSettle(ctx context.Context, addr string, timeout time.Duration, done func(Terminal) bool) (Terminal, error) {
-	var deadline time.Time
-	if timeout > 0 {
-		deadline = time.Now().Add(timeout)
-	}
-	var last Terminal
+// It fails with *faTimedOut at the deadline (the zero time: never), with the
+// "gone" class when the terminal disappears, with ctx's error as soon as ctx
+// ends, with judge's error, and when the terminal has ended without judge ever
+// being done. A look that fails in any other way is not an end (R19): a wait can
+// last hours, and the core restarting under it, or one slow answer, says nothing
+// about the agent. It is made again until the deadline.
+//
+// last is the terminal as the caller last saw it.
+func (h *HC) faSettle(ctx context.Context, last Terminal, deadline time.Time, judge func(Terminal, time.Time) faVerdict) (Terminal, error) {
+	addr := last.Address
 	for {
-		t, err := h.GetTerminal(ctx, addr)
-		if err != nil {
-			if IsNotFound(err) {
-				return last, GoneError(addr)
-			}
-			return last, err
-		}
-		last = t
-		if done(t) {
-			return t, nil
-		}
-		if !t.Live() {
-			return t, fmt.Errorf("%s has finished: it cannot reach the status asked for", t.ID())
-		}
+		looked := time.Now()
 		chunk := runWaitChunk
+		t, lookErr := h.faLook(ctx, addr, deadline)
+		switch {
+		case lookErr == nil:
+			last = t
+			v := judge(t, time.Now())
+			if v.done || v.err != nil {
+				return t, v.err
+			}
+			if !t.Live() {
+				return t, fmt.Errorf("%s has finished: it cannot reach the status asked for", t.ID())
+			}
+			if v.again > 0 && v.again < chunk {
+				chunk = v.again
+			}
+		case ctx.Err() != nil:
+			return last, ctx.Err()
+		case IsNotFound(lookErr):
+			return last, GoneError(addr)
+		}
 		if !deadline.IsZero() {
 			remaining := time.Until(deadline)
 			if remaining <= 0 {
-				return t, errRunTimedOut
+				return last, &faTimedOut{look: lookErr}
 			}
 			if remaining < chunk {
 				chunk = remaining
 			}
 		}
 
-		started := time.Now()
-		wctx, cancel := context.WithTimeout(ctx, chunk+runWaitSlack)
-		if !deadline.IsZero() && time.Now().Add(chunk+runWaitSlack).After(deadline) {
-			// Never let hc hold the caller past its own deadline.
-			cancel()
-			wctx, cancel = context.WithDeadline(ctx, deadline)
-		}
-		_, werr := h.hcWait(wctx, "wait", addr, "--json", "--timeout", strconv.Itoa(runCeilSeconds(chunk)))
-		cancel()
-		if werr != nil {
-			switch {
-			case ctx.Err() != nil:
-				return last, ctx.Err()
-			case IsNotFound(werr):
-				return last, GoneError(addr)
+		// After a failed look there is nothing to block on, only a pause.
+		if lookErr == nil {
+			looked = time.Now()
+			wctx, cancel := context.WithTimeout(ctx, chunk+runWaitSlack)
+			if !deadline.IsZero() && time.Now().Add(chunk+runWaitSlack).After(deadline) {
+				// Never let hc hold the caller past its own deadline.
+				cancel()
+				wctx, cancel = context.WithDeadline(ctx, deadline)
 			}
-			// Any other way hc wait can end (a check-in, the program's own exit
-			// code, a deadline of ours) is only a reason to look again.
+			_, werr := h.hcWait(wctx, "wait", addr, "--json", "--timeout", strconv.Itoa(runCeilSeconds(chunk)))
+			cancel()
+			if werr != nil {
+				switch {
+				case ctx.Err() != nil:
+					return last, ctx.Err()
+				case IsNotFound(werr):
+					return last, GoneError(addr)
+				}
+				// Any other way hc wait can end (a check-in, the program's own exit
+				// code, a deadline of ours) is only a reason to look again.
+			}
 		}
 
-		pause := runWaitPoll - time.Since(started)
+		pause := runWaitPoll - time.Since(looked)
 		if !deadline.IsZero() {
 			if left := time.Until(deadline); left < pause {
 				pause = left
@@ -509,6 +777,21 @@ func (h *HC) runSettle(ctx context.Context, addr string, timeout time.Duration, 
 			}
 		}
 	}
+}
+
+// faLook reads the terminal once, under the usual call deadline and the wait's
+// own, whichever is sooner: a look that hangs must not hold the caller past the
+// deadline it gave.
+func (h *HC) faLook(ctx context.Context, addr string, deadline time.Time) (Terminal, error) {
+	if !deadline.IsZero() {
+		if least := time.Now().Add(faLastLook); deadline.Before(least) {
+			deadline = least
+		}
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, deadline)
+		defer cancel()
+	}
+	return h.GetTerminal(ctx, addr)
 }
 
 // runCeilSeconds is d in whole seconds, rounded up, and at least 1: the least
