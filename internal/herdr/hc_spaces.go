@@ -126,7 +126,7 @@ func spcShell() string {
 func (h *HC) WorkspaceCreate(ctx context.Context, label, cwd string, env map[string]string) (*herdrcli.Workspace, *herdrcli.Pane, error) {
 	label = strings.TrimSpace(label)
 	if label == "" {
-		return nil, nil, errors.New("create workspace: no label")
+		return nil, nil, errors.New("create space: no label")
 	}
 	// Outside the closure: DocUpdate may run it again after a conflict, and the
 	// time must not change under it.
@@ -146,7 +146,7 @@ func (h *HC) WorkspaceCreate(ctx context.Context, label, cwd string, env map[str
 		return spcEncode(top, spaces)
 	})
 	if err != nil {
-		return nil, nil, fmt.Errorf("create workspace: %w", err)
+		return nil, nil, fmt.Errorf("create space: %w", err)
 	}
 	ws := &herdrcli.Workspace{WorkspaceID: id, Label: label}
 	root, err := h.spcStartTerminal(ctx, id, "", cwd, env)
@@ -261,7 +261,7 @@ func (h *HC) spcWorkspaceList(ctx context.Context) ([]herdrcli.Workspace, error)
 func (h *HC) WorkspaceRename(ctx context.Context, workspaceID, label string) error {
 	label = strings.TrimSpace(label)
 	if label == "" {
-		return errors.New("rename workspace: no label")
+		return errors.New("rename space: no label")
 	}
 	if !IsVirtualSpaceID(workspaceID) {
 		return WorkspaceGoneError(workspaceID)
@@ -291,7 +291,7 @@ func (h *HC) WorkspaceRename(ctx context.Context, workspaceID, label string) err
 		return spcEncode(top, spaces)
 	})
 	if err != nil {
-		return fmt.Errorf("rename workspace %s: %w", workspaceID, err)
+		return fmt.Errorf("rename space %s: %w", workspaceID, err)
 	}
 	if !found {
 		return WorkspaceGoneError(workspaceID)
@@ -320,7 +320,7 @@ func (h *HC) WorkspaceClose(ctx context.Context, workspaceID string) error {
 	own, err := h.FdCloseSpace(ctx, workspaceID, nil)
 	for _, id := range strings.Fields(own) {
 		if err := h.KillOwned(ctx, id); err != nil {
-			return fmt.Errorf("close workspace %s: could not remove %s: %w", workspaceID, id, err)
+			return fmt.Errorf("close space %s: could not remove %s: %w", workspaceID, id, err)
 		}
 	}
 	return err
@@ -346,11 +346,11 @@ func (h *HC) FdCloseSpace(ctx context.Context, workspaceID string, mine func(lab
 	if mine != nil {
 		doc, err := h.DocGet(ctx, SpacesDocName)
 		if err != nil {
-			return "", fmt.Errorf("close workspace %s: %w", workspaceID, err)
+			return "", fmt.Errorf("close space %s: %w", workspaceID, err)
 		}
 		_, spaces, err := spcDecode(doc.Value)
 		if err != nil {
-			return "", fmt.Errorf("close workspace %s: %w", workspaceID, err)
+			return "", fmt.Errorf("close space %s: %w", workspaceID, err)
 		}
 		if raw, ok := spaces[workspaceID]; ok && !mine(spcLabelOf(raw)) {
 			return "", WorkspaceGoneError(workspaceID)
@@ -359,14 +359,14 @@ func (h *HC) FdCloseSpace(ctx context.Context, workspaceID string, mine func(lab
 	}
 	terms, err := h.ListTerminals(ctx, ListOpts{Labels: map[string]string{LabelSpace: workspaceID}, All: true})
 	if err != nil {
-		return "", fmt.Errorf("close workspace %s: %w", workspaceID, err)
+		return "", fmt.Errorf("close space %s: %w", workspaceID, err)
 	}
 	terms = slices.DeleteFunc(terms, func(t Terminal) bool { return !t.Owned() })
 	var lineage []string
 	if len(terms) > 0 {
 		// Not knowing which of them this process hangs on is no reason to guess.
 		if lineage, err = h.FeLineage(ctx); err != nil {
-			return "", fmt.Errorf("close workspace %s: %w", workspaceID, err)
+			return "", fmt.Errorf("close space %s: %w", workspaceID, err)
 		}
 	}
 	var failed []error
@@ -381,7 +381,7 @@ func (h *HC) FdCloseSpace(ctx context.Context, workspaceID string, mine func(lab
 		}
 	}
 	if len(failed) > 0 {
-		return "", fmt.Errorf("close workspace %s: could not remove %w", workspaceID, errors.Join(failed...))
+		return "", fmt.Errorf("close space %s: could not remove %w", workspaceID, errors.Join(failed...))
 	}
 	self := strings.Join(slices.DeleteFunc(lineage, func(id string) bool { return !inside[id] }), " ")
 	found := false
@@ -399,7 +399,7 @@ func (h *HC) FdCloseSpace(ctx context.Context, workspaceID string, mine func(lab
 		return spcEncode(top, spaces)
 	})
 	if err != nil {
-		return "", fmt.Errorf("close workspace %s: %w", workspaceID, err)
+		return "", fmt.Errorf("close space %s: %w", workspaceID, err)
 	}
 	if !found {
 		return self, WorkspaceGoneError(workspaceID)

@@ -182,19 +182,11 @@ Bermuda finds a Python itself, in this order:
    normal case, and needs nothing installed but `uv`);
 3. a `python3` that can already `import chromadb`.
 
-**Known problem with a fresh `uv` environment (2026-12-22).** `uv` now resolves
-`tokenizers` 1.0.0, which Chroma 1.5.9 cannot use, and both `memory index` and
-`memory search` stop with `'tokenizers.Tokenizer' object has no attribute
-'enable_truncation'`. An environment `uv` cached earlier keeps working. Until that is
-fixed, make one with the older version and point Bermuda at it, in your shell profile
-so that the scheduler gets it too:
-
-```bash
-uv venv ~/.bermuda/index-python
-uv pip install --python ~/.bermuda/index-python/bin/python \
-  'chromadb>=1.0,<2' onnxruntime 'tokenizers<0.23'
-export BERMUDA_INDEX_PYTHON=~/.bermuda/index-python/bin/python
-```
+The first `memory index` or `memory search` on a machine downloads Chroma's packages
+and the embedding model, about 900 MB on disk. It took 14 seconds on a fast
+connection, and later ones start in about a second. Bermuda asks `uv` for
+`tokenizers` below 1.0, because Chroma up to 1.5.9 calls functions that
+`tokenizers` 1.0.0 removed. A Python of your own needs the same bound.
 
 Embeddings are Chroma's default: `all-MiniLM-L6-v2`, ONNX, on the CPU, cached
 under `~/.cache/chroma` on first use. Inference uses one intra-op and one

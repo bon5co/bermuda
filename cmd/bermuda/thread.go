@@ -178,7 +178,7 @@ func claimsAreGlobal(flagged, why string) {
 func threadList(argv []string) error {
 	fs := flag.NewFlagSet("thread list", flag.ExitOnError)
 	asJSON := fs.Bool("json", false, "emit JSON")
-	closed := fs.Bool("closed", false, "list the threads of workspaces that have gone instead")
+	closed := fs.Bool("closed", false, "list the threads of spaces that have gone instead")
 	if err := fs.Parse(argv); err != nil {
 		return err
 	}

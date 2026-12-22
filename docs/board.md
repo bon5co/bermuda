@@ -91,7 +91,7 @@ its own with what it did and how long it took:
 | `f` | pin / unpin a favorite (favorites sort to the top) |
 | `F` | show / hide finished one-shots (hidden by default) |
 | `P` | prune finished one-shots — names them and waits for `y` (jobs list) |
-| `a` | go to the run's agent — does nothing on the Herdr app, see below |
+| `a` | show the run's agent, see below |
 | `space` | open a flow run's steps (runs list) |
 | `/` | search — filters both lists as you type |
 | `esc` | clear the search, or go back a level |
@@ -102,9 +102,11 @@ its own with what it did and how long it took:
 | `M` | release the mouse to the terminal, and take it back |
 | `q` | quit |
 
-`a` was written for the older herdr terminal program and has no effect on the Herdr
-app. Open the run instead (`enter`): its page names the terminal, for example
-`hc:t9`, and `hc attach t9` puts you in it.
+`a` brings the run's agent up in the Herdr window: over the tab you are in, with a
+button to keep it there, or in its own pane if it has one. With no window open the
+board prints the command that reaches it instead, for example `hc attach t9`, and
+for an agent that has finished, `hc read t9`. The run's page (`enter`) names the
+terminal too.
 
 ## Mouse
 
@@ -196,26 +198,35 @@ log viewer does; `4` jumps back to live, and opening the input box does too.
 ### The board without a terminal
 
 An agent's shell has no TTY: its stdin is `/dev/null` and `/dev/tty` does not
-open. `bermuda board` cannot draw there, and it exits 1 saying so:
+open, so the board cannot be drawn there. On the Herdr app `bermuda board` starts it
+in a terminal of its own instead, prints where that is, and exits 0:
 
 ```
 $ bermuda board
-bermuda: board draws a terminal UI and this shell has no TTY: run it in a terminal, or from a herdr session, where it opens in its own pane
+opened the board in t9, in a tab of its own in the space Acme Widget
 ```
 
-The last part of that message is about the older herdr terminal program. On the
-Herdr app nothing opens by itself, and neither does `bermuda board-wide` or
-`bermuda board --pin`. An agent asked to open the board gives it a terminal of its
-own:
+The tab is made in the space the caller's terminal belongs to, and what the window is
+showing does not change. The board is a child of the caller's terminal and outlives
+it. When no window is open, or the caller is in none of its spaces, the board runs in
+the background and the line says how to reach it:
 
-```bash
-hc run --bg --outlive-parent --name bermuda-board -- bermuda board
+```
+opened the board in t9, which no window shows: hc attach t9
 ```
 
-That prints the terminal's address. `hc attach bermuda-board` shows it to a person,
-`hc read bermuda-board --lines 0` prints what is on it, and `hc keys bermuda-board
-6` presses a key in it. Leave `--outlive-parent` out and the board ends when the
-agent that started it does.
+One board is enough, so a second `bermuda board` names the one that is open:
+
+```
+the board is already open in t9: hc attach t9
+```
+
+`hc read t9` prints what is on it, and `hc keys t9 6` presses a key in it. The new
+board reads the same store as the caller: `BERMUDA_STATE_DIR` and the other settings
+that say where things are go with it. The caller's thread, name and run do not.
+
+`bermuda board-wide` and `bermuda board --pin` place the board in the older herdr
+terminal program. On the Herdr app they exit 1 and name `bermuda board`.
 
 ---
 

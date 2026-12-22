@@ -66,7 +66,7 @@ func boardPaneFor(paneID, workspace string) herdrcli.PluginPane {
 // machine, so what they pass is checked against the command that parses it.
 func boardFlagSet() (*flag.FlagSet, *bool) {
 	fs := flag.NewFlagSet("board", flag.ExitOnError)
-	pin := fs.Bool("pin", false, "open the board in bermuda's workspace, unfocused, and exit")
+	pin := fs.Bool("pin", false, "the older herdr terminal program only: open the board in bermuda's space there, unfocused, and exit")
 	return fs, pin
 }
 
@@ -136,7 +136,7 @@ func bermudaWorkspace(ctx context.Context, h *herdrcli.Client) (string, error) {
 // told to open the board would try it again, differently, forever.
 func openBoardElsewhere() error {
 	if !inHerdr() {
-		return fmt.Errorf("board draws a terminal UI and this shell has no TTY: run it in a terminal, or from a herdr session, where it opens in its own pane")
+		return fmt.Errorf("board draws a terminal UI and this shell has no TTY: run it in a terminal, or from inside Herdr, where it opens on its own")
 	}
 	pane := boardPaneFor(os.Getenv("HERDR_PANE_ID"), os.Getenv("HERDR_WORKSPACE_ID"))
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

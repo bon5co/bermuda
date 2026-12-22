@@ -275,7 +275,7 @@ func TestWorkspaceCreateRefusalsTouchNothing(t *testing.T) {
 		h, fake := fastHC(t)
 		fake.OnRPC("doc.get", herdrtest.RPCError("unavailable", "core restarting"))
 		ws, pane, err := h.WorkspaceCreate(context.Background(), "Flow", "/w", nil)
-		if err == nil || ws != nil || pane != nil || !strings.Contains(err.Error(), "create workspace") {
+		if err == nil || ws != nil || pane != nil || !strings.Contains(err.Error(), "create space") {
 			t.Errorf("ws %v pane %v err %v", ws, pane, err)
 		}
 		if len(fake.RPC("doc.set")) != 0 || len(fake.CLI("run")) != 0 {

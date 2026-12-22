@@ -143,6 +143,14 @@ func (m *Model) focusRun() tea.Cmd {
 		return func() tea.Msg { return actionMsg{status: "run has no agent to focus"} }
 	}
 	name := run.AgentName
+	if focus := m.deps.FocusRun; focus != nil {
+		return func() tea.Msg {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			status, err := focus(ctx, run)
+			return actionMsg{status: status, err: err}
+		}
+	}
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()

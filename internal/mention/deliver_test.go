@@ -151,7 +151,7 @@ func TestAllInGlobalReachesNobodyAndSaysSo(t *testing.T) {
 	// something it thinks vanished.
 	var out strings.Builder
 	Report(&out, r)
-	for _, want := range []string{"warning", "workspace", "posted", "at leisure", "thread log"} {
+	for _, want := range []string{"warning", "your space's thread", "posted", "at leisure", "thread log"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("report %q is missing %q", out.String(), want)
 		}

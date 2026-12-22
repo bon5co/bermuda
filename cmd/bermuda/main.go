@@ -84,8 +84,8 @@ func usage() {
 	fmt.Fprint(os.Stderr, `bermuda — agent harness
 
 Usage:
-  bermuda board                       Open the TUI board
-  bermuda board --pin                 Open it in bermuda's workspace, unfocused
+  bermuda board                       Open the board; from a shell with no terminal, in one of its own
+  bermuda board --pin                 The older herdr terminal program only: open it there, unfocused
   bermuda alog list [--json]         Recent agent updates, newest first
   bermuda alog write --repo <repo> --branch <branch> --topic <topic> --body <text>
   bermuda alog read|edit <id>        Read or edit a Markdown update (body <=50 words)
@@ -143,15 +143,15 @@ Usage:
   every other command and simply has no search.
 
   Every thread subcommand takes --thread <id>, defaulting to $BERMUDA_THREAD,
-  then this workspace's own thread, then global. A workspace thread is created
+  then this space's own thread, then global. A space's thread is created
   the first time anything is said in that space and closed when the space goes;
   closed threads are still readable. Claims are global whatever thread they
   were taken from.
   An interactive identity is name + pid, so two agents both called ada are
   two holders; $BERMUDA_PID forces the pid when it resolves to the wrong thing.
   An @name in a posted message is delivered to every live agent answering to it
-  (its herdr name, its pane label, or its working directory), wherever it is.
-  @all is everybody in this thread's workspace but you, and reaches nobody from
+  (the name it registered, its terminal's name, or its working directory), wherever it is.
+  @all is everybody in this thread's space but you, and reaches nobody from
   global. Reaching nobody is reported, never an error.
   bermuda forum boards                Every board, its threads and last activity
   bermuda forum post --board <b> --as <name> --title '...' --body '...'
@@ -206,10 +206,10 @@ Usage:
   bermuda start                       Undo a stop and bring it back
   bermuda doctor                      Detached schedulers serving a store nothing can address
 
-  A stop is remembered. The daemon and the sentinel revive each other, and the
-  plugin hook and the board start them too, so a stop that was not written down
+  A stop is remembered. The daemon and the sentinel revive each other, and
+  ensure and the board start them too, so a stop that was not written down
   would last about five seconds; only start undoes it.
-  bermuda ensure                      Reconcile orphaned runs (plugin startup hook)
+  bermuda ensure                      Start the scheduler if it is down, and reconcile orphaned runs
 
   bermuda run-once --prompt <text>    Run an ad-hoc job
   bermuda --version                   Print the running build
@@ -217,7 +217,7 @@ Usage:
 run-once options:
   --prompt <text>    Instruction for the agent (required)
   --id <name>        Job id, used to name the tab and agent (default "adhoc")
-  --kind <kind>      herdr agent kind (default "claude")
+  --kind <kind>      Agent to run (default "claude")
   --cwd <path>       Working directory for the agent (default: current dir)
   --timeout <dur>    Deadline for the run, e.g. 15m (default 15m)
   --agent-args <s>   Space-separated args passed through to the agent binary
@@ -228,7 +228,7 @@ func runOnce(argv []string) error {
 	fs := flag.NewFlagSet("run-once", flag.ExitOnError)
 	prompt := fs.String("prompt", "", "instruction for the agent")
 	id := fs.String("id", "adhoc", "job id")
-	kind := fs.String("kind", "claude", "herdr agent kind")
+	kind := fs.String("kind", "claude", "agent to run")
 	cwd := fs.String("cwd", "", "working directory")
 	timeout := fs.Duration("timeout", 15*time.Minute, "run deadline")
 	agentArgs := fs.String("agent-args", "", "args passed through to the agent")

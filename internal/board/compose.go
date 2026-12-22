@@ -185,11 +185,15 @@ func (m *Model) workspaceOf(ctx context.Context, thread string) string {
 // better reported than waited on.
 const mentionTimeout = 15 * time.Second
 
-// herd is who the board can reach. Tests set m.mentions to a fake; nothing else
-// does, so in normal use this is herdr.
+// herd is who the board can reach: the agents the command layer handed in, or
+// failing that those of the herdr client the board holds. Tests set m.mentions to a
+// fake; nothing else does.
 func (m *Model) herd() mention.Herd {
 	if m.mentions != nil {
 		return m.mentions
+	}
+	if m.deps.Herd != nil {
+		return m.deps.Herd
 	}
 	return mention.FromHerdr(m.herdr)
 }

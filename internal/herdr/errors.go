@@ -53,7 +53,7 @@ func GoneError(target string) *herdrcli.Error {
 
 // WorkspaceGoneError is a workspace that does not exist.
 func WorkspaceGoneError(id string) *herdrcli.Error {
-	return &herdrcli.Error{Code: CodeWorkspaceGone, Message: fmt.Sprintf("workspace %s not found", id)}
+	return &herdrcli.Error{Code: CodeWorkspaceGone, Message: fmt.Sprintf("space %s not found", id)}
 }
 
 // FdNameTakenError is a name another live agent is registered under.

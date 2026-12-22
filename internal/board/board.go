@@ -261,6 +261,13 @@ type Deps struct {
 	// state that tab exists to end.
 	RunFlow    RunFlowFunc
 	ResumeFlow ResumeFlowFunc
+	// FocusRun shows a run's agent to the person at the board and says what it
+	// did in one line. nil means the herdr terminal program's own focus, which is
+	// the client the board already holds.
+	FocusRun func(context.Context, store.Run) (string, error)
+	// Herd is who an @name posted from the board can reach. nil means the herdr
+	// terminal program's agents, through the client the board already holds.
+	Herd mention.Herd
 	// FlowDir is where this installation keeps its flow files. It is handed in
 	// rather than worked out here: resolving the state directory a second time
 	// is how the board comes to list flows from a directory the command layer

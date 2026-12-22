@@ -83,6 +83,34 @@ func TestFindPythonUsesUvWithTheEmbeddingDependenciesNamed(t *testing.T) {
 	}
 }
 
+// chromadb asks for "tokenizers>=0.13.2" with no upper bound, and tokenizers
+// 1.0.0 took away the calls its local embedding makes. A resolver left to pick
+// gives every fresh install a pair that cannot embed, so the bound is named here.
+func TestV4FindPythonBoundsTokenizersBelowOne(t *testing.T) {
+	t.Setenv("BERMUDA_INDEX_PYTHON", "")
+	for _, chroma := range []string{"", "chromadb==1.5.9"} {
+		t.Setenv("BERMUDA_CHROMA", chroma)
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "uv"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", dir)
+		py, err := findPython(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var specs []string
+		for i, a := range py.argv {
+			if i > 0 && py.argv[i-1] == "--with" && strings.HasPrefix(a, "tokenizers") {
+				specs = append(specs, a)
+			}
+		}
+		if len(specs) != 1 || specs[0] != "tokenizers>=0.13.2,<1" {
+			t.Errorf("BERMUDA_CHROMA=%q: tokenizers asked for as %q, want one bounded \"tokenizers>=0.13.2,<1\"", chroma, specs)
+		}
+	}
+}
+
 // Nothing to run the helper with is the default state of a fresh install, not
 // a failure -- so it comes back as a named error the commands can turn into
 // instructions.

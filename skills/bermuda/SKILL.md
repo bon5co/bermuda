@@ -306,8 +306,7 @@ recorded, the note that already decided the question being asked. Results come
 back as `path · heading` plus the paragraph, so open the file only when the
 paragraph is worth more context. It searches by meaning — the words in the
 question do not have to be the words in the note, which is the whole reason to
-use it over grep. If it stops with `no attribute 'enable_truncation'`, the fix is in
-`docs/memory.md`; until then use `rg` over the notes.
+use it over grep. The first search on a machine downloads its model and takes longer.
 
 Load `MEMORY.md` at session start and open a note only when its line is
 relevant. Writing one: frontmatter `name`, `description`, `type`
@@ -545,31 +544,33 @@ click a tab to switch lists, wheel to move. `M` hands the mouse back to the
 terminal, for when the person at the keyboard wants to select text off the
 board.
 
-**You cannot open it from your own shell.** An agent's shell has no TTY, and on
-the Herdr app `bermuda board` does not open one for you. It exits 1:
+**You can open it from your own shell.** An agent's shell has no TTY, so
+`bermuda board` starts the board in a terminal of its own, prints the address and
+exits 0:
 
 ```
-bermuda: board draws a terminal UI and this shell has no TTY: run it in a terminal, or from a herdr session, where it opens in its own pane
+opened the board in t9, in a tab of its own in the space Acme Widget
 ```
 
-Ignore the second half of that message; it does not apply on the Herdr app. Two
-things work instead:
-
-- For your own use, read the records: `bermuda run list`, `bermuda job list`,
-  `bermuda flow status <run>`, `bermuda thread status`, `bermuda check ls`.
-- When a person asked for the board, start it in a terminal of its own and give
-  them the address it prints:
+With no Herdr window it runs in the background, and the line ends in
+`hc attach t9`: pass that on to the person. If a board is open already, it names that
+one. It outlives you, so do not start one for your own use: read the records instead
+(`bermuda run list`, `bermuda job list`, `bermuda flow status <run>`,
+`bermuda thread status`, `bermuda check ls`). To look at a board or press a key in it:
 
 ```bash
-hc run --bg --outlive-parent --name bermuda-board -- bermuda board
-hc read bermuda-board --lines 0      # what it shows now
-hc keys bermuda-board 6              # press a key in it: 6 is RUNS
+hc read t9        # what it shows now
+hc keys t9 6      # press a key in it: 6 is RUNS
 ```
 
+`bermuda board-wide` and `bermuda board --pin` belong to the older herdr terminal
+program and are refused on the Herdr app.
+
 While a board is open, the runs Bermuda launches are its children in the Herdr
-app's sidebar. The board's own `a` key (go to the run's agent) does nothing on the
-Herdr app: take the terminal from `bermuda run show <run>`, which prints
-`tab  hc:t9`, and use `hc read t9` or tell the person to run `hc attach t9`.
+app's sidebar. The board's `a` key shows the selected run's agent in the window, or
+prints the `hc attach` command when no window is open. From a shell, take the
+terminal from `bermuda run show <run>`, which prints `tab  hc:t9`, and use
+`hc read t9` or tell the person to run `hc attach t9`.
 
 ## Stopping the scheduler
 

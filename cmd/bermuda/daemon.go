@@ -423,11 +423,11 @@ func (d *daemon) thrSyncHCThreads(ctx context.Context, src thrSpaceSource) {
 		return
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "bermuda: retire closed workspaces:", err)
+		fmt.Fprintln(os.Stderr, "bermuda: retire closed spaces:", err)
 		return
 	}
 	for _, id := range closed {
-		fmt.Printf("bermuda: workspace gone, thread %s closed — `bermuda thread log "+
+		fmt.Printf("bermuda: space gone, thread %s closed — `bermuda thread log "+
 			"--thread %s` still reads it\n", id, id)
 	}
 }
