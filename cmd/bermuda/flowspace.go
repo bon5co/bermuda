@@ -3,11 +3,13 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
 
 	"github.com/bon5co/bermuda/v3/internal/flow"
+	"github.com/bon5co/bermuda/v3/internal/herdr"
 	"github.com/bon5co/bermuda/v3/internal/herdrcli"
 	"github.com/bon5co/bermuda/v3/internal/runner"
 	"github.com/bon5co/bermuda/v3/internal/store"
@@ -147,19 +149,72 @@ func closeFlowSpace(ctx context.Context, s *store.Store, space *runner.FlowSpace
 	}
 	if space.HasThread() {
 		postToFlowThread(ctx, s, space, def, rec, fmt.Sprintf("flow %s finished: %s", def.ID, wr.Note()))
-		// Closed here rather than left to the daemon's sweep, so a machine running
-		// no daemon does not accumulate open threads for spaces that have gone. A
-		// refusal — something still holds a lease taken from this thread — is not an
-		// error worth failing a finished run over, and the sweep will get it once
-		// the resource comes back.
-		if err := s.CloseThread(ctx, space.Thread, time.Now()); err != nil {
-			fmt.Fprintln(os.Stderr, "bermuda: leaving this flow's thread open:", err)
-		}
+		fbRetireThread(ctx, s, space)
 	}
 	h := hrdBackend()
 	if err := h.WorkspaceClose(ctx, space.WorkspaceID); err != nil {
 		fmt.Fprintln(os.Stderr, "bermuda: this flow's space is finished with but still open:", err)
 	}
+}
+
+// fbRetireThread closes the thread of a space that is going away, whether its flow
+// finished or a person closed a parked one.
+//
+// Closed here rather than left to the daemon's sweep, so a machine running no
+// daemon does not accumulate open threads for spaces that have gone. A refusal —
+// something still holds a lease taken from this thread — is not an error worth
+// failing a finished run over, and the sweep will get it once the resource comes
+// back.
+func fbRetireThread(ctx context.Context, s *store.Store, space *runner.FlowSpace) {
+	if !space.HasThread() {
+		return
+	}
+	if err := s.CloseThread(ctx, space.Thread, time.Now()); err != nil {
+		fmt.Fprintln(os.Stderr, "bermuda: leaving this flow's thread open:", err)
+	}
+}
+
+// fbCloseRunSpace is "bermuda flow close" for a run that is not running (R15).
+//
+// A space that has already gone is success, said as such: the command is an
+// acknowledgement, and giving it twice, or after somebody closed the window, is
+// not a mistake anybody has to deal with. A space of the other backend is
+// refused, because asking this one about it would be answered "no such space" and
+// read as closed when it is not (S1.5).
+//
+// The thread goes only once the space has. A finished flow retires its thread
+// either way, but this run can still be resumed: were the space to stay and the
+// thread not, the steps still to come would have nowhere to write.
+func fbCloseRunSpace(ctx context.Context, s *store.Store, h herdr.Backend, rec store.Run, out io.Writer) error {
+	id := strings.TrimSpace(rec.Space)
+	if id == "" {
+		fmt.Fprintf(out, "run %s opened no space; there is nothing to close\n", rec.ID)
+		return nil
+	}
+	if owner := fbBackendOf(id); (h.Name() == herdr.NameHC || h.Name() == herdr.NameTUI) && h.Name() != owner {
+		return fmt.Errorf("the space of run %s (%s) belongs to the %s backend and this process is on %s: "+
+			"BERMUDA_HERDR=%s bermuda flow close %s", rec.ID, id, owner, h.Name(), owner, rec.ID)
+	}
+	err := h.WorkspaceClose(ctx, id)
+	gone := herdrcli.Code(err, herdr.CodeWorkspaceGone)
+	if err != nil && !gone {
+		return fmt.Errorf("close the space of run %s: %w", rec.ID, err)
+	}
+	fbRetireThread(ctx, s, &runner.FlowSpace{WorkspaceID: id, Thread: strings.TrimSpace(rec.Thread)})
+	if gone {
+		fmt.Fprintf(out, "the space of run %s is already closed\n", rec.ID)
+	} else {
+		fmt.Fprintf(out, "closed the space of run %s\n", rec.ID)
+	}
+	return nil
+}
+
+// fbBackendOf names the backend that handed out an id (S1.5).
+func fbBackendOf(id string) string {
+	if herdr.IsHCID(id) {
+		return herdr.NameHC
+	}
+	return herdr.NameTUI
 }
 
 // spaceKeeper is the part of herdr the park path uses.
@@ -256,8 +311,14 @@ func parkFlowSpace(ctx context.Context, s *store.Store, space *runner.FlowSpace,
 		}
 	}
 	reapRootTab(ctx, h, space)
-	fmt.Fprintf(os.Stderr, "bermuda: this run parked and its space is still open — "+
-		"close the space to acknowledge it.\n  bermuda flow status %s\n", rec.ID)
+	if herdr.IsVirtualSpaceID(space.WorkspaceID) {
+		// No window shows this space, so there is nothing to close by hand (R15).
+		fmt.Fprintf(os.Stderr, "bermuda: this run parked and its space is still open — "+
+			"acknowledge it with: bermuda flow close %s\n  bermuda flow status %s\n", rec.ID, rec.ID)
+	} else {
+		fmt.Fprintf(os.Stderr, "bermuda: this run parked and its space is still open — "+
+			"close the space to acknowledge it.\n  bermuda flow status %s\n", rec.ID)
+	}
 	if space.HasThread() {
 		fmt.Fprintf(os.Stderr, "  bermuda thread log --thread %s\n", space.Thread)
 	}

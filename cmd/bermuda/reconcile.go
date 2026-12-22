@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/bon5co/bermuda/v3/internal/herdr"
 	"github.com/bon5co/bermuda/v3/internal/runner"
+	"github.com/bon5co/bermuda/v3/internal/statefs"
 	"github.com/bon5co/bermuda/v3/internal/store"
 )
 
@@ -35,7 +37,13 @@ import (
 // story. And a run whose terminal has finished without a result is ended as
 // done, found through run.TabID (hc:tN) and, failing that, the bermuda.agent
 // label: a finished terminal is not a missing one, and calling it orphaned would
-// park work that ended on its own.
+// park work that ended on its own. One that was ended from outside is parked like
+// a missing one (R21).
+//
+// A run it settles as done from its result file may still have its terminal up:
+// the supervisor that would have closed it is the process that died. Reconcile
+// closes it in its place (R22), after every row is settled, so that a core slow
+// to end a program delays no other run's outcome.
 //
 // The same argument applies one state later, to runs already filed as parked
 // for want of a result: see reconcileParked.
@@ -46,6 +54,7 @@ func reconcileRuns(ctx context.Context, s *store.Store, h herdr.Backend) (int, e
 	}
 
 	fixed := 0
+	var finished []store.Run
 	for _, r := range runs {
 		if runForeign(h, r) {
 			continue
@@ -58,10 +67,69 @@ func reconcileRuns(ctx context.Context, s *store.Store, h herdr.Backend) (int, e
 			return fixed, err
 		}
 		fixed++
+		if resolved.Outcome == "done" {
+			finished = append(finished, resolved)
+		}
 	}
 
 	n, err := reconcileParkedFor(ctx, s, h)
+	for _, r := range finished {
+		fbCloseLeftover(ctx, s, h, r)
+	}
 	return fixed + n, err
+}
+
+// fbPersistentAgent is how the runner names a persistent job's agent; every other
+// agent's name starts with "bm-".
+const fbPersistentAgent = "bmp-"
+
+// fbCloseLeftover ends the terminal of a run reconcile just settled as done, when
+// it is still live (R22). It is the end of the runner's own path, reached by a run
+// whose supervisor did not live to walk it: archive the screen, then close.
+//
+// Everything that has to hold for the runner to close a terminal has to be known
+// to hold here:
+//
+//   - the run is this hc backend's and names its terminal;
+//   - its job is on record and not persistent, and its agent does not carry a
+//     persistent agent's name (the job may have been edited since). A job that
+//     cannot be read might be persistent, so its terminal is left alone;
+//   - the terminal is live and carries this run's own bermuda.run label. Closing
+//     checks ownership once more (S3.10).
+//
+// Only runs that were still "running" get here. A parked run corrected from disk
+// by reconcileParked keeps its terminal: a person was told to look at it.
+//
+// Best effort. The row is already right, and a terminal that will not go is one
+// line on stderr.
+func fbCloseLeftover(ctx context.Context, s *store.Store, h herdr.Backend, r store.Run) {
+	f, ok := h.(runTerminalFinder)
+	if !ok || h.Name() != herdr.NameHC || !herdr.IsHCID(r.TabID) || strings.HasPrefix(r.AgentName, fbPersistentAgent) {
+		return
+	}
+	job, err := s.Job(ctx, r.JobID)
+	if err != nil || job.Persistent {
+		return
+	}
+	t, found, err := f.SpcRunTerminal(ctx, r.TabID, r.ID, r.AgentName)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "bermuda: run %s is done, but its terminal could not be looked up: %v\n", r.ID, err)
+		return
+	}
+	if !found || !t.Live() || t.Label(herdr.LabelRun) != r.ID {
+		return
+	}
+	// The screen is the only copy of what the agent said, and closing destroys it.
+	// Never over one the runner already took.
+	path := filepath.Join(r.RunDir, "transcript.txt")
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		if text, err := h.AgentRead(ctx, t.ID()); err == nil {
+			_ = os.WriteFile(path, []byte(text), statefs.File)
+		}
+	}
+	if err := h.TabClose(ctx, t.ID()); err != nil {
+		fmt.Fprintf(os.Stderr, "bermuda: run %s is done, but its terminal %s is still open: %v\n", r.ID, t.ID(), err)
+	}
 }
 
 // runForeign reports whether a run belongs to the other backend: its tab or its
@@ -257,8 +325,10 @@ func resolveRun(ctx context.Context, r store.Run, h herdr.Backend) (store.Run, b
 // result file settled it (S4.5, R5).
 //
 //   - terminal gone        -> parked as orphaned, as on the TUI
-//   - terminal finished    -> done: the agent ended on its own, which is not
-//     the same as being lost
+//   - terminal finished    -> done when its program exited by itself, which is
+//     not the same as being lost; parked as orphaned when hc says something
+//     else ended it (killed, a host shutdown, a lost holder, a restart), since
+//     an interrupted run did not finish (R21)
 //   - terminal live        -> still running; left alone
 //   - hc cannot be asked   -> left alone: not knowing is not "gone", and parking
 //     every run because the core was restarting would be worse than the stuck
@@ -275,6 +345,11 @@ func resolveHCRun(ctx context.Context, r store.Run, f runTerminalFinder) (store.
 	switch {
 	case !found:
 		r.Outcome, r.ParkReason, r.EndedAt = "parked", "orphaned", &now
+	case !t.Live() && !fbExitedByItself(t):
+		r.Outcome, r.ParkReason, r.EndedAt = "parked", "orphaned", &now
+		if r.Note == "" {
+			r.Note = fmt.Sprintf("agent terminal was ended from outside (%s) without writing a result file", t.Reason)
+		}
 	case !t.Live():
 		r.Outcome, r.ParkReason, r.EndedAt = "done", "", &now
 		if r.Note == "" {
@@ -284,6 +359,13 @@ func resolveHCRun(ctx context.Context, r store.Run, f runTerminalFinder) (store.
 		return r, false
 	}
 	return r, true
+}
+
+// fbExitedByItself reports whether a finished terminal's program ended on its
+// own (R21). hc says why a program ended; a terminal that does not say is one from
+// before it did, and counts as having exited.
+func fbExitedByItself(t herdr.Terminal) bool {
+	return t.Reason == "" || t.Reason == "exited"
 }
 
 // runDirFor is where a run's artifacts live, derived the same way the runner

@@ -135,8 +135,8 @@ func workspaceLabels(ctx context.Context) map[string]string {
 	ctx, cancel := context.WithTimeout(ctx, workspaceLookupTimeout)
 	defer cancel()
 	if src, ok := c.(thrSpaceSource); ok {
-		// Under hc the display name of a space is its name or its folder's
-		// basename (S2.3), and a virtual space's is in bermuda's own record (S4.3).
+		// Under hc the display name of a space is the one herdr-app shows (S2.3,
+		// R14), and a virtual space's is in bermuda's own record (S4.3).
 		// ThrLiveSpaces reads both, so the column does not depend on the half of
 		// WorkspaceList another slice owns.
 		if live, err := src.ThrLiveSpaces(ctx); err == nil {

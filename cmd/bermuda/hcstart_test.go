@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -51,6 +52,10 @@ func s47Env(fake *herdrtest.Fake, dir string) map[string]string {
 	return map[string]string{
 		"PATH":              fake.Dir() + ":/usr/bin:/bin", // an hc, and no herdr
 		"BERMUDA_STATE_DIR": dir,
+		// What makes dir a scratch store to the binary. On macOS the temp directory
+		// is a per-user one only this variable names; without it the detached start is
+		// not refused and "ensure" races a real scheduler for the run.
+		"TMPDIR": os.TempDir(),
 	}
 }
 
@@ -74,6 +79,50 @@ func s47Run(t *testing.T, dir, id string) store.Run {
 	return store.Run{}
 }
 
+// fbStopPair makes sure no scheduler this test's binary started outlives the test:
+// at cleanup it runs "bermuda stop" and waits for every process that was spawned to
+// be gone. Call it before the first command that may start one.
+//
+// Neither half is enough alone. The state directory going away does end an
+// abandoned pair, but not one still starting up when it goes: the sentinel's lock
+// file brings the directory back, and the daemon then watches a store that looks
+// present, for ever, holding a lock nobody can find. And "stop" signals only who
+// holds a lock by now. So the pids are read from the record every detached start
+// leaves in $HOME/.bermuda, which env is pointed at a directory of this test's for.
+func fbStopPair(t *testing.T, bin string, env map[string]string) {
+	t.Helper()
+	home := t.TempDir()
+	env["HOME"] = home
+	t.Cleanup(func() {
+		thrExec(t, bin, env, "stop")
+		alive := func() (pids []int) {
+			f, err := os.Open(filepath.Join(home, ".bermuda", "strays.jsonl"))
+			if err != nil {
+				return nil // nothing was ever started
+			}
+			defer f.Close()
+			for _, r := range readStrays(f) {
+				if pidAlive(r.PID) {
+					pids = append(pids, r.PID)
+				}
+			}
+			return pids
+		}
+		deadline := time.Now().Add(10 * time.Second)
+		for len(alive()) > 0 && time.Now().Before(deadline) {
+			// Again, for one that took its lock after the last look.
+			thrExec(t, bin, env, "stop")
+			time.Sleep(100 * time.Millisecond)
+		}
+		for _, pid := range alive() {
+			t.Errorf("a scheduler this test started is still running: pid %d", pid)
+			if p, err := os.FindProcess(pid); err == nil {
+				_ = p.Kill()
+			}
+		}
+	})
+}
+
 func TestEnsureWorksUnderHCWithNoHerdrInstalled(t *testing.T) {
 	bin := thrBinary(t)
 	for _, name := range []string{"herdr"} {
@@ -87,7 +136,9 @@ func TestEnsureWorksUnderHCWithNoHerdrInstalled(t *testing.T) {
 	// No scratch-store override: the detached start is refused for a temp
 	// directory, which leaves ensure to do the rest of its work — the part that
 	// talks to herdr.
-	r := thrExec(t, bin, s47Env(fake, dir), "ensure")
+	env := s47Env(fake, dir)
+	fbStopPair(t, bin, env)
+	r := thrExec(t, bin, env, "ensure")
 	if r.code != 0 {
 		t.Fatalf("exit %d\nstdout %q\nstderr %q", r.code, r.stdout, r.stderr)
 	}
@@ -116,13 +167,7 @@ func TestDaemonStartedByEnsureWorksUnderHCWithNoHerdrInstalled(t *testing.T) {
 	env["BERMUDA_ALLOW_SCRATCH_DAEMON"] = "1"
 	t.Setenv("BERMUDA_STATE_DIR", dir)
 
-	t.Cleanup(func() {
-		thrExec(t, bin, env, "stop")
-		deadline := time.Now().Add(10 * time.Second)
-		for Running() && time.Now().Before(deadline) {
-			time.Sleep(100 * time.Millisecond)
-		}
-	})
+	fbStopPair(t, bin, env)
 	r := thrExec(t, bin, env, "ensure")
 	if r.code != 0 {
 		t.Fatalf("exit %d\nstdout %q\nstderr %q", r.code, r.stdout, r.stderr)

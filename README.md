@@ -193,7 +193,8 @@ bermuda flow run triage --input 'PR #431 fails on arm64'
 ```
 
 A step that fails stops everything after it and keeps everything before it, so
-`bermuda flow resume <run>` picks up where it stopped without paying twice. A
+`bermuda flow resume <run>` picks up where it stopped without paying twice, and
+`bermuda flow close <run>` closes the space it left open once you have looked. A
 step that would rather hand the work back than wait for a human says so — a
 reviewer's `on_fail: {goto: patch, max_loops: 2}` re-runs the step that caused
 what it rejected, bounded and told why.
