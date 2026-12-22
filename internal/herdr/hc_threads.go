@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/bon5co/bermuda/v3/internal/herdrcli"
 )
@@ -168,11 +169,29 @@ func (h *HC) thrTarget(ctx context.Context, target string) (string, error) {
 // one target. A target that still fails comes back as a *ThrNotDelivered, whose
 // message is the one hc gave.
 func (h *HC) AgentNotify(ctx context.Context, target, text string) error {
-	addr, err := h.thrTarget(ctx, target)
+	// R7: the 20 s per target is one deadline for the whole delivery. Send
+	// already clamps every attempt to what is left of its own clock, so an
+	// attempt in flight at the cap is cancelled and no new one starts; what it
+	// cannot see is the lookup of a name target before it (an hc:tN id costs
+	// none). That lookup runs under the same cap, and Send gets what is left.
+	total := h.sendTotal()
+	start := time.Now()
+	lookup, cancel := context.WithTimeout(ctx, total)
+	addr, err := h.thrTarget(lookup, target)
+	cancel()
 	if err != nil {
 		return thrNotDelivered(err)
 	}
-	if _, err := h.Send(ctx, addr, text); err != nil {
+	left := total - time.Since(start)
+	if left <= 0 {
+		// Not handed to Send: a zero total there means the default, a fresh 20 s.
+		return thrNotDelivered(&CallError{Cmd: "hc send", Kind: "timeout",
+			Message: fmt.Sprintf("the %s per target was used up looking up %s", total, strings.TrimSpace(target)),
+			Err:     context.DeadlineExceeded, ExitCode: -1})
+	}
+	capped := *h
+	capped.SendTotal = left
+	if _, err := capped.Send(ctx, addr, text); err != nil {
 		return thrNotDelivered(err)
 	}
 	return nil
@@ -322,6 +341,12 @@ type ThrSpaces struct {
 	// least one space, and so was the bermuda-spaces one. A list that is not
 	// complete may still be used to open threads, never to close them.
 	CanClose bool
+	// FxCanCloseReal says the real spaces alone are complete enough to close
+	// the thread of a real space that is not among them (R3): herdr-app's
+	// document was read and held at least one space. It stays true when the
+	// bermuda-spaces record could not be read; threads of virtual spaces are
+	// then left alone, never closed from this list. CanClose implies it.
+	FxCanCloseReal bool
 }
 
 // All is the real spaces followed by the virtual ones.
@@ -345,19 +370,21 @@ func (s ThrSpaces) IDs() []string {
 // A failure to read herdr-app's document is the call's error. A failure to read
 // bermuda-spaces is not: the real spaces are returned and CanClose is false,
 // because a live set without its virtual half would close the threads of spaces
-// that exist.
+// that exist. The real spaces are still complete, so FxCanCloseReal holds and the
+// caller may close the threads of real spaces that vanished (R3), never a virtual
+// space's.
 func (h *HC) ThrLiveSpaces(ctx context.Context) (ThrSpaces, error) {
 	real, err := h.thrWorkspaceList(ctx)
 	if err != nil {
 		return ThrSpaces{}, err
 	}
-	out := ThrSpaces{Real: real}
+	out := ThrSpaces{Real: real, FxCanCloseReal: len(real) >= 1}
 	virtual, err := h.thrVirtualSpaces(ctx)
 	if err != nil {
 		return out, nil
 	}
 	out.Virtual = virtual
-	out.CanClose = len(real) >= 1
+	out.CanClose = out.FxCanCloseReal
 	return out, nil
 }
 

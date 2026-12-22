@@ -13,6 +13,7 @@ package runner
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"os"
@@ -400,6 +401,15 @@ type Runner struct {
 	// own. A job with a timeout is bounded by its timeout instead. Zero means
 	// the default.
 	ResultGrace time.Duration
+	// OnLaunch, when set, is called once the run has an agent: right after the
+	// backend's Launch returned (or, for a persistent job, once the live agent
+	// it will reuse was found), before the first prompt is sent. run.TabID,
+	// run.PaneID and run.AgentName are set. The caller persists them there, so a
+	// supervisor that dies while the agent is still working leaves a row that
+	// says where the agent is (R10); without it those fields are only written
+	// when the run finishes, which is the one moment a killed supervisor never
+	// reaches. It must not fail the run: it returns nothing.
+	OnLaunch func(ctx context.Context, run *Run)
 }
 
 const (
@@ -460,7 +470,15 @@ func (r *Runner) ExecuteIn(ctx context.Context, job Job, runID, runDir string) (
 		// Reuse the live agent when it is still there and free. A blocked
 		// agent is deliberately not reused: it is waiting on a human, and
 		// prompting it would answer its question with the next job prompt.
-		if ag, err := r.Herdr.AgentGet(ctx, run.AgentName); err == nil {
+		ag, err := r.Herdr.AgentGet(ctx, run.AgentName)
+		if err == nil && fxHCFinished(ag) {
+			// R6 (S3.2, S3.6): the agent's terminal under hc has finished, so there
+			// is nothing to reuse and nothing to /clear. Remove what is left of it
+			// and fall through to a fresh launch under the same name.
+			if err := r.fxDropFinished(ctx, ag); err != nil {
+				return run, run.fail(err)
+			}
+		} else if err == nil {
 			switch ag.AgentStatus {
 			case herdrcli.StatusBlocked:
 				run.Outcome, run.ParkReason = OutcomeParked, ParkBlocked
@@ -470,6 +488,7 @@ func (r *Runner) ExecuteIn(ctx context.Context, job Job, runID, runDir string) (
 				return run, nil
 			default:
 				run.TabID, run.PaneID = ag.TabID, ag.PaneID
+				r.fxLaunched(ctx, run)
 				// A job that keeps context is deliberately not cleared: its
 				// whole point is that this run can see what the last one did.
 				if !job.KeepContext {
@@ -526,8 +545,45 @@ func (r *Runner) ExecuteIn(ctx context.Context, job Job, runID, runDir string) (
 		}
 		return run, run.fail(err)
 	}
+	r.fxLaunched(ctx, run)
 
 	return r.promptAndClassify(ctx, run, job, runDir)
+}
+
+// fxLaunched hands the run to OnLaunch (R10), if there is one.
+func (r *Runner) fxLaunched(ctx context.Context, run *Run) {
+	if r.OnLaunch != nil && run.TabID != "" {
+		r.OnLaunch(ctx, run)
+	}
+}
+
+// fxHCFinished reports whether a persistent agent's terminal under the hc
+// backend has finished (R6). AgentGet maps a finished terminal to StatusDone,
+// and so it does a live terminal whose agent reports state "done"; only the
+// first is gone. InteractiveReady is what tells them apart: the hc backend sets
+// it for a live terminal that reports a status, so a done agent that is not
+// interactive-ready is a terminal that is no longer live. A live one that is done
+// is reused like any idle one, with its conversation (KeepContext) intact. The
+// TUI backend never produces an hc: id, so its behaviour is not touched.
+func fxHCFinished(ag *herdrcli.Agent) bool {
+	return ag != nil && ag.AgentStatus == herdrcli.StatusDone &&
+		herdr.IsHCID(ag.PaneID) && !ag.InteractiveReady
+}
+
+// fxDropFinished removes a finished persistent terminal so that a fresh one can
+// be launched under its name (R6). The backend only removes a terminal bermuda
+// started (S3.10); one it did not start is left alone, and the launch goes ahead
+// anyway, because hc names are unique among live terminals only and a finished
+// one holds nothing.
+func (r *Runner) fxDropFinished(ctx context.Context, ag *herdrcli.Agent) error {
+	id := ag.TabID
+	if id == "" {
+		id = ag.PaneID
+	}
+	if err := r.Herdr.TabClose(ctx, id); err != nil && !errors.Is(err, herdr.ErrNotOwned) {
+		return fmt.Errorf("remove finished agent %s: %w", id, err)
+	}
+	return nil
 }
 
 // tagPane makes a run legible in Herdr's own agents list.

@@ -739,11 +739,25 @@ func executePrompt(ctx context.Context, s *store.Store, j store.Job, trigger str
 	// The run directory is recorded up front, not only when the run finishes:
 	// it is where the outcome will be written, so a row that names it can be
 	// resolved later even if this process never gets to write the outcome.
-	if err := s.PutRun(ctx, store.Run{
+	started := store.Run{
 		ID: runID, JobID: j.ID, Trigger: trigger, RunDir: runDirFor(runID),
 		Outcome: "running", StartedAt: time.Now(),
-	}); err != nil {
+	}
+	if err := s.PutRun(ctx, started); err != nil {
 		return nil, fmt.Errorf("record run start: %w", err)
+	}
+	// Where the agent is goes on the row as soon as there is one, not only when
+	// the run ends (R10). A supervisor killed while the agent works then leaves a
+	// "running" row that names its tab and agent, which is what reconcile needs to
+	// find the agent again; with neither, the row can only be orphaned. The same
+	// row, written again: only the two fields are new. Either backend's Launch
+	// ends up here.
+	r.OnLaunch = func(ctx context.Context, run *runner.Run) {
+		rec := started
+		rec.TabID, rec.AgentName = run.TabID, run.AgentName
+		if err := s.PutRun(ctx, rec); err != nil {
+			fmt.Fprintln(os.Stderr, "bermuda: record run agent:", err)
+		}
 	}
 
 	run, execErr := r.Execute(ctx, runner.FromStore(j), runID)

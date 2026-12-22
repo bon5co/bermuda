@@ -311,33 +311,22 @@ func TestHCPersistentAgentIsReusedByNameAndKeepsItsTerminal(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// RULING pending (reported to bm-orch): a persistent job's terminal that
-// finished and was never removed. S3.6 makes a finished terminal done (so that
-// watchIdle ends), and ExecuteIn reuses any persistent agent that is not
-// blocked, so the finished one is "reused": the /clear send is refused with kind
-// "finished", the run fails, and so does every later run, since nothing ever
-// launches the agent again. This pins what happens today so a ruling can
-// change it deliberately.
-func TestHCPersistentFinishedTerminalIsReusedAndFails_RulingPending(t *testing.T) {
+// R6: a persistent agent whose terminal has finished is relaunched, not reused.
+// The finished terminal (t3) is removed and a fresh one (t5) is launched under
+// the same name; nothing is sent to the finished terminal, so there is no
+// /clear to fail. (This replaces the s2 test that pinned the old behaviour, where
+// the run failed with "clear agent" and so did every later run.)
+func TestHCPersistentFinishedTerminalIsRelaunched(t *testing.T) {
 	const runID = "20261221T100700Z-nightly"
-	rig := newHCRig(t, runID)
-	name := persistentAgentName("nightly")
-	rig.fake.OnRPC("terminal.list", herdrtest.Result(runnerList())).Contains("bermuda.agent")
-	rig.fake.OnRPC("terminal.get", herdrtest.Result(runnerTerm("t5", "finished", 3, "", map[string]string{"bermuda.run": "earlier", "bermuda.agent": name})))
-	rig.fake.OnCLI("send", herdrtest.CLIError("finished", "t5 has finished"))
+	rig := fxFinishedRig(t, runID, map[string]string{"bermuda.run": "earlier", "bermuda.agent": persistentAgentName("nightly")})
 	job := hcJob()
 	job.Persistent = true
 
 	run, err := rig.runner.Execute(context.Background(), job, runID)
-	if err == nil || !strings.Contains(err.Error(), "clear agent") {
-		t.Fatalf("err = %v, want the failed /clear of a finished terminal", err)
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
 	}
-	if run.TabID != "hc:t5" {
-		t.Errorf("run.TabID = %q", run.TabID)
-	}
-	if n := len(rig.fake.CLI("run")); n != 0 {
-		t.Errorf("hc run called %d times: today a finished persistent terminal is never launched again", n)
-	}
+	fxAssertRelaunched(t, rig, run)
 }
 
 // ------------------------------------------------------------ S3.2b workspace

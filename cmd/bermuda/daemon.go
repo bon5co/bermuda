@@ -410,10 +410,18 @@ func (d *daemon) thrSyncHCThreads(ctx context.Context, src thrSpaceSource) {
 	for _, w := range live.All() {
 		_, _ = d.store.EnsureWorkspaceThread(ctx, w.WorkspaceID, w.Label)
 	}
-	if !live.CanClose {
+	var closed []string
+	switch {
+	case live.CanClose:
+		closed, err = d.store.CloseVanishedHCWorkspaces(ctx, live.IDs(), time.Now())
+	case live.FxCanCloseReal:
+		// The record of virtual spaces could not be read (R3): a real space that
+		// vanished is still closed, and a virtual space's thread is left as it
+		// is: neither closed nor counted live.
+		closed, err = d.store.FxCloseVanishedHCRealWorkspaces(ctx, live.IDs(), time.Now())
+	default:
 		return
 	}
-	closed, err := d.store.CloseVanishedHCWorkspaces(ctx, live.IDs(), time.Now())
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "bermuda: retire closed workspaces:", err)
 		return

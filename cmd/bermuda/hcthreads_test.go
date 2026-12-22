@@ -634,10 +634,43 @@ func TestSyncOnHCWithOnlyVirtualSpacesClosesNothing(t *testing.T) {
 	}
 }
 
-// A live set without its virtual half must not close a virtual space's thread.
-func TestSyncOnHCDoesNotCloseWhenTheVirtualRecordCannotBeRead(t *testing.T) {
+// R3: when the record of virtual spaces cannot be read but herdr-app's layout
+// answers with spaces, the threads of real spaces that vanished are still closed,
+// and a virtual space's thread is neither closed nor counted live.
+func TestSyncOnHCClosesVanishedRealSpacesButKeepsVirtualOnesWhenTheVirtualRecordCannotBeRead(t *testing.T) {
 	fake := thrEnv(t, "t1")
 	fake.OnRPC("doc.get", herdrtest.RPCError("unavailable", "core is restarting")).Contains(`"name":"bermuda-spaces"`)
+	d, s := thrDaemon(t)
+	ctx := context.Background()
+	for _, ws := range []string{"hc:vs-nightly", "hc:vs-old", "hc:spa9"} {
+		if _, err := s.EnsureWorkspaceThread(ctx, ws, ws); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, _ := captureStdout(t, func() error { d.syncWorkspaceThreads(ctx); return nil })
+	got := openWorkspaces(t, s)
+	if _, ok := got["hc:spa9"]; ok {
+		t.Errorf("the thread of hc:spa9, a real space that is not in the layout, was left open; open = %v", got)
+	}
+	for _, keep := range []string{"hc:vs-nightly", "hc:vs-old"} {
+		if _, ok := got[keep]; !ok {
+			t.Errorf("the thread of %s was closed with the virtual record unreadable; open = %v", keep, got)
+		}
+	}
+	if _, ok := got["hc:spa1"]; !ok {
+		t.Errorf("the real spaces still get their threads; open = %v", got)
+	}
+	if !strings.Contains(out, "thread hc:spa9 closed") && !strings.Contains(out, "workspace gone") {
+		t.Errorf("output = %q, want the close reported", out)
+	}
+}
+
+// The same unreadable record with an unreadable or empty layout closes nothing:
+// the real spaces are what the exemption stands on.
+func TestSyncOnHCClosesNothingWhenTheVirtualRecordAndTheLayoutAreBothUnusable(t *testing.T) {
+	fake := thrEnv(t, "t1")
+	fake.OnRPC("doc.get", herdrtest.RPCError("unavailable", "core is restarting")).Contains(`"name":"bermuda-spaces"`)
+	fake.OnRPC("doc.get", herdrtest.Result(`{"value":{"spaces":[]},"version":2}`)).Contains(`"name":"herdr-app"`)
 	d, s := thrDaemon(t)
 	ctx := context.Background()
 	for _, ws := range []string{"hc:vs-nightly", "hc:spa9"} {
@@ -647,14 +680,10 @@ func TestSyncOnHCDoesNotCloseWhenTheVirtualRecordCannotBeRead(t *testing.T) {
 	}
 	d.syncWorkspaceThreads(ctx)
 	got := openWorkspaces(t, s)
-	if _, ok := got["hc:vs-nightly"]; !ok {
-		t.Error("a virtual space's thread was closed with its record unreadable")
-	}
-	if _, ok := got["hc:spa9"]; !ok {
-		t.Error("nothing may be closed from an incomplete live set")
-	}
-	if _, ok := got["hc:spa1"]; !ok {
-		t.Error("the real spaces still get their threads")
+	for _, keep := range []string{"hc:vs-nightly", "hc:spa9"} {
+		if _, ok := got[keep]; !ok {
+			t.Errorf("the thread of %s was closed from a layout with no space; open = %v", keep, got)
+		}
 	}
 }
 
