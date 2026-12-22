@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 
@@ -44,11 +46,31 @@ import (
 // recorded space has gone — herdr restarted, somebody closed the window — a new
 // one is made and the old thread is named on stderr, so the earlier half is
 // still findable.
+//
+// A space that could not be looked up is not one that has gone (R32). This form is
+// for a caller that goes on without a space then; fdFlowSpace is for one that stops.
 func openFlowSpace(ctx context.Context, s *store.Store, def flow.Flow, rec *store.Run, cwd string) *runner.FlowSpace {
+	space, err := fdFlowSpace(ctx, s, def, rec, cwd)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "bermuda:", err)
+	}
+	return space
+}
+
+// fdFlowSpace is openFlowSpace with the one failure a run must not go on after: the
+// run has a space of its own on record and nobody can say whether it is still there.
+// The run record is not touched then, so the same resume can be given again.
+//
+// Every other failure stays what it always was, no space and no error.
+func fdFlowSpace(ctx context.Context, s *store.Store, def flow.Flow, rec *store.Run, cwd string) (*runner.FlowSpace, error) {
 	h := hrdBackend()
 
 	if id := strings.TrimSpace(rec.Space); id != "" {
-		if ws, err := h.WorkspaceGet(ctx, id); err == nil && ws != nil {
+		ws, err := fdRecordedSpace(ctx, h, id, def.ID)
+		if err != nil {
+			return nil, fmt.Errorf("run %s was not resumed, because its space %s could not be looked up: %w", rec.ID, id, err)
+		}
+		if ws != nil {
 			label := ws.Label
 			if base := runner.LabelBase(label); base != label {
 				// The room was renamed when this run parked. It is running
@@ -69,7 +91,7 @@ func openFlowSpace(ctx context.Context, s *store.Store, def flow.Flow, rec *stor
 				space.Thread = ensureSpaceThread(ctx, s, ws.WorkspaceID, ws.Label)
 			}
 			rec.Thread = space.Thread
-			return space
+			return space, nil
 		}
 		fmt.Fprintf(os.Stderr, "bermuda: the space this run was using is gone; opening a "+
 			"new one. What earlier steps posted is still readable: bermuda thread log "+
@@ -81,7 +103,7 @@ func openFlowSpace(ctx context.Context, s *store.Store, def flow.Flow, rec *stor
 	if err != nil || ws == nil {
 		fmt.Fprintln(os.Stderr, "bermuda: could not open a space for this flow, so its steps "+
 			"share no thread:", err)
-		return nil
+		return nil, nil
 	}
 	// The root tab comes with the workspace whether anybody wants it or not, and
 	// nobody does: every step opens its own tab and the park path opens one more.
@@ -93,7 +115,63 @@ func openFlowSpace(ctx context.Context, s *store.Store, def flow.Flow, rec *stor
 	}
 	space.Thread = ensureSpaceThread(ctx, s, space.WorkspaceID, space.Label)
 	rec.Space, rec.Thread = space.WorkspaceID, space.Thread
-	return space
+	return space, nil
+}
+
+// How long a space of the hc backend is asked after when hc does not answer, and
+// how often: long enough for a core that is restarting. Variables so a test does
+// not have to wait it out.
+var (
+	fdLookFor   = 5 * time.Second
+	fdLookEvery = 500 * time.Millisecond
+)
+
+// fdRecordedSpace looks up the space a run recorded. nil without an error means it
+// has gone and a new one may be opened.
+//
+// For a space of the hc backend only the "no such workspace" answer means that
+// (R32), and so does an entry that is not this flow's (R26). Anything else is a core
+// that did not answer: it is asked again for a moment, and then it is the caller's
+// error. Taking it for "gone" would open a second space and forget the first, which
+// has no window anybody could find it by.
+//
+// On the herdr TUI any failure counts as gone, as it always has (S1.6).
+func fdRecordedSpace(ctx context.Context, h herdr.Backend, id, flowID string) (*herdrcli.Workspace, error) {
+	if !herdr.IsHCID(id) {
+		ws, err := h.WorkspaceGet(ctx, id)
+		if err != nil {
+			return nil, nil
+		}
+		return ws, nil
+	}
+	for start := time.Now(); ; {
+		ws, err := h.WorkspaceGet(ctx, id)
+		switch {
+		case err == nil && ws != nil && fdIsFlowSpace(ws.Label, flowID):
+			return ws, nil
+		case err == nil, herdrcli.Code(err, herdr.CodeWorkspaceGone):
+			return nil, nil
+		case time.Since(start)+fdLookEvery > fdLookFor:
+			return nil, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, err
+		case <-time.After(fdLookEvery):
+		}
+	}
+}
+
+// fdIsFlowSpace reports whether a label is one runner.SpaceLabel gave a run of this
+// flow, with or without the verdict a park puts behind it (R26). The id alone does
+// not say so: the herdr TUI hands ids out again after a restart, so the one on an
+// old row may by now be a window a person opened.
+func fdIsFlowSpace(label, flowID string) bool {
+	if flowID = strings.TrimSpace(flowID); flowID == "" {
+		flowID = "flow"
+	}
+	random, ok := strings.CutPrefix(runner.LabelBase(label), "FLOWS:"+flowID+":")
+	return ok && random != "" && !strings.Contains(random, ":")
 }
 
 // ensureSpaceThread names the space's thread, or returns empty having said why.
@@ -151,9 +229,72 @@ func closeFlowSpace(ctx context.Context, s *store.Store, space *runner.FlowSpace
 		postToFlowThread(ctx, s, space, def, rec, fmt.Sprintf("flow %s finished: %s", def.ID, wr.Note()))
 		fbRetireThread(ctx, s, space)
 	}
-	h := hrdBackend()
-	if err := h.WorkspaceClose(ctx, space.WorkspaceID); err != nil {
+	if err := fdCloseSpace(ctx, hrdBackend(), space.WorkspaceID); err != nil {
 		fmt.Fprintln(os.Stderr, "bermuda: this flow's space is finished with but still open:", err)
+	}
+}
+
+// fdCloseSpace closes a space for a flow run that is ending. When the run was
+// resumed from a terminal in that very space, the terminal is left to
+// fdEndOwnTerminal: closing it here would cut the run off before it had printed how
+// it went (R33).
+func fdCloseSpace(ctx context.Context, h interface {
+	WorkspaceClose(ctx context.Context, workspaceID string) error
+}, id string) error {
+	hc, ok := h.(*herdr.HC)
+	if !ok {
+		return h.WorkspaceClose(ctx, id)
+	}
+	own, err := hc.FdCloseSpace(ctx, id, nil)
+	fdEndOwnTerminal(ctx, hc, own)
+	return err
+}
+
+// fdEndScript ends one terminal and removes it, from outside: $1 is hc, $2 the
+// terminal, $3 the bermuda that asked. It lets that bermuda finish (for up to 10 s)
+// and leaves its last line on the screen for a moment. The kill is repeated with the
+// removal because a core that is restarting refuses both, and ending a terminal that
+// has already ended does nothing.
+const fdEndScript = `n=0
+while [ $n -lt 100 ] && kill -0 "$3" 2>/dev/null; do n=$((n+1)); sleep 0.1; done
+sleep 0.5
+n=0
+while [ $n -lt 20 ]; do
+  "$1" kill "$2"
+  "$1" rm "$2" && exit 0
+  n=$((n+1)); sleep 0.5
+done
+exit 1`
+
+// fdStart starts a process nobody waits for. A variable so a test can look at what
+// would be started without leaving it running behind the test.
+var fdStart = func(cmd *exec.Cmd) error {
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	return cmd.Process.Release()
+}
+
+// fdEndOwnTerminal ends and removes the terminal this process runs in, "" for none
+// (R33). Ending it ends this process, so neither can be done from here: both are
+// left to a process in a session of its own, which the hangup does not reach. It is
+// called last, when everything a person has to be told has been printed.
+//
+// own comes from FdCloseSpace, which has checked that bermuda started the terminal
+// (S3.10). Where no such process can be started the terminal is ended from here, and
+// what stays behind is its finished record.
+func fdEndOwnTerminal(ctx context.Context, hc *herdr.HC, own string) {
+	if own == "" {
+		return
+	}
+	cmd := exec.Command("/bin/sh", "-c", fdEndScript, "bermuda-close",
+		hc.Bin, herdr.TrimHCID(own), strconv.Itoa(os.Getpid()))
+	cmd.SysProcAttr = detachSysProcAttr()
+	if fdStart(cmd) == nil {
+		return
+	}
+	if err := hc.KillOwned(ctx, own); err != nil {
+		fmt.Fprintf(os.Stderr, "bermuda: this terminal (%s) is still open: %v\n", own, err)
 	}
 }
 
@@ -182,9 +323,17 @@ func fbRetireThread(ctx context.Context, s *store.Store, space *runner.FlowSpace
 // refused, because asking this one about it would be answered "no such space" and
 // read as closed when it is not (S1.5).
 //
+// Only a space that is still this run's is closed (R26). One that now carries
+// another label, or that another run is working in, is somebody else's under an id
+// that was handed out again: this run's own has gone, which is what is said, and
+// nothing is touched. Not being able to look is an error, never a reason to close.
+//
 // The thread goes only once the space has. A finished flow retires its thread
 // either way, but this run can still be resumed: were the space to stay and the
 // thread not, the steps still to come would have nowhere to write.
+//
+// Typed in a terminal of the space itself, the command ends that terminal after
+// everything else, its own message included (R33).
 func fbCloseRunSpace(ctx context.Context, s *store.Store, h herdr.Backend, rec store.Run, out io.Writer) error {
 	id := strings.TrimSpace(rec.Space)
 	if id == "" {
@@ -195,18 +344,58 @@ func fbCloseRunSpace(ctx context.Context, s *store.Store, h herdr.Backend, rec s
 		return fmt.Errorf("the space of run %s (%s) belongs to the %s backend and this process is on %s: "+
 			"BERMUDA_HERDR=%s bermuda flow close %s", rec.ID, id, owner, h.Name(), owner, rec.ID)
 	}
-	err := h.WorkspaceClose(ctx, id)
-	gone := herdrcli.Code(err, herdr.CodeWorkspaceGone)
+	other, err := fdRunningIn(ctx, s, id, rec.ID)
+	if err != nil {
+		return fmt.Errorf("close the space of run %s: %w", rec.ID, err)
+	}
+	taken := other != ""
+	mine := func(label string) bool {
+		taken = taken || !fdIsFlowSpace(label, rec.Flow)
+		return !taken
+	}
+	own := ""
+	hc, onHC := h.(*herdr.HC)
+	switch {
+	case taken:
+	case onHC:
+		own, err = hc.FdCloseSpace(ctx, id, mine)
+	default:
+		var ws *herdrcli.Workspace
+		if ws, err = h.WorkspaceGet(ctx, id); err == nil && ws != nil && mine(ws.Label) {
+			err = h.WorkspaceClose(ctx, id)
+		}
+	}
+	gone := taken || herdrcli.Code(err, herdr.CodeWorkspaceGone)
 	if err != nil && !gone {
 		return fmt.Errorf("close the space of run %s: %w", rec.ID, err)
 	}
-	fbRetireThread(ctx, s, &runner.FlowSpace{WorkspaceID: id, Thread: strings.TrimSpace(rec.Thread)})
+	if !taken {
+		fbRetireThread(ctx, s, &runner.FlowSpace{WorkspaceID: id, Thread: strings.TrimSpace(rec.Thread)})
+	}
 	if gone {
 		fmt.Fprintf(out, "the space of run %s is already closed\n", rec.ID)
 	} else {
 		fmt.Fprintf(out, "closed the space of run %s\n", rec.ID)
 	}
+	fdEndOwnTerminal(ctx, hc, own)
 	return nil
+}
+
+// fdRunningIn names a run other than this one that is working in a space, "" when
+// there is none. Two runs of one flow give their spaces labels of the same shape, so
+// on the herdr TUI, where an id can come round again, the label alone does not tell
+// an old run's space from the one a newer run is using.
+func fdRunningIn(ctx context.Context, s *store.Store, space, runID string) (string, error) {
+	runs, err := s.Runs(ctx, store.StepRunning, 200)
+	if err != nil {
+		return "", err
+	}
+	for _, r := range runs {
+		if r.ID != runID && strings.TrimSpace(r.Space) == space {
+			return r.ID, nil
+		}
+	}
+	return "", nil
 }
 
 // fbBackendOf names the backend that handed out an id (S1.5).
@@ -276,7 +465,7 @@ func parkFlowSpace(ctx context.Context, s *store.Store, space *runner.FlowSpace,
 	if def.CloseOnPark {
 		// The flow asked not to keep the room: its parks are read from the thread
 		// and the run record, and a resume opens a fresh space when this one is gone.
-		if err := h.WorkspaceClose(ctx, space.WorkspaceID); err != nil {
+		if err := fdCloseSpace(ctx, h, space.WorkspaceID); err != nil {
 			fmt.Fprintln(os.Stderr, "bermuda: this flow closes its space on park, but it is still open:", err)
 			return
 		}

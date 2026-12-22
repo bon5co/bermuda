@@ -85,12 +85,24 @@ func spcFreeID(spaces map[string]json.RawMessage, slug string) string {
 }
 
 // spcSlug is Slug, bounded.
+//
+// A flow run's space is called FLOWS:<flow id>:<random>, and the random part is
+// the only thing that tells two runs of one flow apart (R25). So what follows the
+// last colon is kept whole and the rest is cut: were it cut instead, every run of a
+// flow with a long name would get the same id once the space before it had closed,
+// and closing an old run's space would end a new run's. A label with no short last
+// part has nothing to protect and is cut at the end.
 func spcSlug(label string) string {
 	s := Slug(label)
-	if len(s) > spcMaxSlug {
-		s = strings.TrimRight(s[:spcMaxSlug], "-")
+	if len(s) <= spcMaxSlug {
+		return s
 	}
-	return s
+	if i := strings.LastIndex(label, ":"); i >= 0 {
+		if tail := Slug(label[i+1:]); len(tail) < spcMaxSlug/2 {
+			return strings.TrimRight(Slug(label[:i])[:spcMaxSlug-len(tail)-1], "-") + "-" + tail
+		}
+	}
+	return strings.TrimRight(s[:spcMaxSlug], "-")
 }
 
 // spcShell is the program a space's root terminal runs: the user's shell.
@@ -299,13 +311,53 @@ func (h *HC) WorkspaceRename(ctx context.Context, workspaceID, label string) err
 // parked run's evidence tab is a shell in the space, and "bermuda flow close"
 // typed there would otherwise end itself halfway and leave the entry behind. That
 // terminal is ended after everything else, the entry included.
+//
+// Ending it also ends whatever the caller still had to do, the removal of the
+// finished terminal included. A caller with anything left to do uses FdCloseSpace,
+// which hands that terminal back instead.
 func (h *HC) WorkspaceClose(ctx context.Context, workspaceID string) error {
+	own, err := h.FdCloseSpace(ctx, workspaceID, nil)
+	if own != "" {
+		if err := h.KillOwned(ctx, own); err != nil {
+			return fmt.Errorf("close workspace %s: could not remove %s: %w", workspaceID, own, err)
+		}
+	}
+	return err
+}
+
+// FdCloseSpace is WorkspaceClose for a caller that may itself be running in the
+// space, or may no longer own it.
+//
+// own is the id of the terminal this process runs in when that is one of the
+// space's (R33), "" otherwise. It is still up: everything else has been done, and
+// the caller ends it once nothing is left to do that must not be cut off. It is set
+// only when the close got that far, which includes a space with no entry.
+//
+// mine, when given, is asked about the space's label before anything is touched
+// (R26). A space it turns down is somebody else's by now: it is left exactly as it
+// is and the answer is the "no such workspace" class.
+func (h *HC) FdCloseSpace(ctx context.Context, workspaceID string, mine func(label string) bool) (own string, err error) {
 	if !IsVirtualSpaceID(workspaceID) {
-		return WorkspaceGoneError(workspaceID)
+		return "", WorkspaceGoneError(workspaceID)
+	}
+	var read *Doc
+	if mine != nil {
+		doc, err := h.DocGet(ctx, SpacesDocName)
+		if err != nil {
+			return "", fmt.Errorf("close workspace %s: %w", workspaceID, err)
+		}
+		_, spaces, err := spcDecode(doc.Value)
+		if err != nil {
+			return "", fmt.Errorf("close workspace %s: %w", workspaceID, err)
+		}
+		if raw, ok := spaces[workspaceID]; ok && !mine(spcLabelOf(raw)) {
+			return "", WorkspaceGoneError(workspaceID)
+		}
+		read = &doc
 	}
 	terms, err := h.ListTerminals(ctx, ListOpts{Labels: map[string]string{LabelSpace: workspaceID}, All: true})
 	if err != nil {
-		return fmt.Errorf("close workspace %s: %w", workspaceID, err)
+		return "", fmt.Errorf("close workspace %s: %w", workspaceID, err)
 	}
 	var failed []error
 	self := ""
@@ -314,7 +366,7 @@ func (h *HC) WorkspaceClose(ctx context.Context, workspaceID string) error {
 			continue
 		}
 		if t.ID() == SelfID(NameHC) {
-			self = t.Address
+			self = t.ID()
 			continue
 		}
 		if err := h.KillOwned(ctx, t.Address); err != nil && !errors.Is(err, ErrNotOwned) {
@@ -322,10 +374,10 @@ func (h *HC) WorkspaceClose(ctx context.Context, workspaceID string) error {
 		}
 	}
 	if len(failed) > 0 {
-		return fmt.Errorf("close workspace %s: could not remove %w", workspaceID, errors.Join(failed...))
+		return "", fmt.Errorf("close workspace %s: could not remove %w", workspaceID, errors.Join(failed...))
 	}
 	found := false
-	_, err = h.DocUpdate(ctx, SpacesDocName, func(current json.RawMessage) (any, error) {
+	_, err = h.fdDocUpdateFrom(ctx, SpacesDocName, read, func(current json.RawMessage) (any, error) {
 		found = false
 		top, spaces, err := spcDecode(current)
 		if err != nil {
@@ -339,17 +391,12 @@ func (h *HC) WorkspaceClose(ctx context.Context, workspaceID string) error {
 		return spcEncode(top, spaces)
 	})
 	if err != nil {
-		return fmt.Errorf("close workspace %s: %w", workspaceID, err)
-	}
-	if self != "" {
-		if err := h.KillOwned(ctx, self); err != nil {
-			return fmt.Errorf("close workspace %s: could not remove %s: %w", workspaceID, HCID(self), err)
-		}
+		return "", fmt.Errorf("close workspace %s: %w", workspaceID, err)
 	}
 	if !found {
-		return WorkspaceGoneError(workspaceID)
+		return self, WorkspaceGoneError(workspaceID)
 	}
-	return nil
+	return self, nil
 }
 
 // TabCreate creates an owned terminal in a virtual space (S4.1a): a shell in cwd
@@ -386,6 +433,9 @@ func (h *HC) spcPaneList(ctx context.Context, workspaceID string) ([]herdrcli.Pa
 		if label == "" {
 			label = t.Name
 		}
+		// The folder it was opened in, not where its program is now (fdCWD): parking
+		// recognises a space's evidence terminal by it, also after somebody has used
+		// that shell and left the directory.
 		out = append(out, herdrcli.Pane{
 			PaneID: t.ID(), TabID: t.ID(), WorkspaceID: workspaceID,
 			AgentStatus: runStatusOf(t), CWD: t.CWD, Label: label,

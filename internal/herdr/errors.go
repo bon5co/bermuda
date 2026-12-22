@@ -26,6 +26,9 @@ const (
 	// but these are the codes a TUI user would see, so hc says the same words.
 	CodeAgentGone     = "agent_not_found"
 	CodeWorkspaceGone = "workspace_not_found"
+	// FdCodeNameTaken is what herdr answers a rename to a name another live agent
+	// holds.
+	FdCodeNameTaken = "agent_name_taken"
 )
 
 // TimeoutError is a wait that ran out of time.
@@ -51,6 +54,11 @@ func GoneError(target string) *herdrcli.Error {
 // WorkspaceGoneError is a workspace that does not exist.
 func WorkspaceGoneError(id string) *herdrcli.Error {
 	return &herdrcli.Error{Code: CodeWorkspaceGone, Message: fmt.Sprintf("workspace %s not found", id)}
+}
+
+// FdNameTakenError is a name another live agent is registered under.
+func FdNameTakenError(name, holder string) *herdrcli.Error {
+	return &herdrcli.Error{Code: FdCodeNameTaken, Message: fmt.Sprintf("the name %s is held by %s, a live agent", name, holder)}
 }
 
 // ErrNotImplemented is what a method the hc backend has no implementation for

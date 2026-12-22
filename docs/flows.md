@@ -192,7 +192,16 @@ line rather than a transcript. The thread carries the evidence.
   thread. The run stays parked with its verdict. The park message and `bermuda
   flow status` name the command. It works on the herdr TUI too, where it closes
   the workspace; a run that is still running is refused, and closing twice says
-  the space is already closed.
+  the space is already closed. So does closing a space that is no longer this
+  run's: the TUI hands workspace ids out again after a restart, so the command
+  goes by the space's `FLOWS:<flow>:` name and leaves anything else alone. When
+  herdr cannot say what the space is called, nothing is closed and the reason is
+  printed. Typed in a terminal of the space itself it does all of this first and
+  that terminal goes last, a moment after the message.
+- **On herdr-core a resume does not guess either.** Only "there is no such space"
+  opens a new one. When the core does not answer, the resume asks again for a few
+  seconds and then stops with that error; the run stays parked as it was, and the
+  same command can be given again.
 - **Unless the flow says `close_on_park: true`.** A stable line whose parks are
   read from the thread and `bermuda flow status` sets it at the top of the file,
   so a daily run that parks does not leave a window behind. The thread still

@@ -72,11 +72,21 @@ const docRetryDelay = 20 * time.Millisecond
 //
 // mutate may run several times and must be a pure function of its argument.
 func (h *HC) DocUpdate(ctx context.Context, name string, mutate func(current json.RawMessage) (any, error)) (int64, error) {
+	return h.fdDocUpdateFrom(ctx, name, nil, mutate)
+}
+
+// fdDocUpdateFrom is DocUpdate for a caller that has already read the document and
+// decided something by it: the first attempt is written against that version, so
+// it lands only if nothing changed since. read nil means read it now.
+func (h *HC) fdDocUpdateFrom(ctx context.Context, name string, read *Doc, mutate func(current json.RawMessage) (any, error)) (int64, error) {
 	attempts := h.docAttempts()
 	var lastErr error
 	for attempt := 0; attempt < attempts; attempt++ {
-		doc, err := h.DocGet(ctx, name)
-		if err != nil {
+		var doc Doc
+		var err error
+		if read != nil {
+			doc, read = *read, nil
+		} else if doc, err = h.DocGet(ctx, name); err != nil {
 			return 0, err
 		}
 		next, err := mutate(doc.Value)
