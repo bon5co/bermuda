@@ -564,9 +564,6 @@ hc read t9        # what it shows now
 hc keys t9 6      # press a key in it: 6 is RUNS
 ```
 
-`bermuda board-wide` and `bermuda board --pin` belong to the older herdr terminal
-program and are refused on the Herdr app.
-
 While a board is open, the runs Bermuda launches are its children in the Herdr
 app's sidebar. The board's `a` key shows the selected run's agent in the window, or
 prints the `hc attach` command when no window is open. From a shell, take the
