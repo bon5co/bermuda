@@ -7,14 +7,16 @@ the record of everything your agents were told and everything they said back.
 
 ## What bermuda is
 
-- **No daemon you install, no privileged component.** The scheduler is the same
-  binary, running as you. Nothing is setuid, nothing wants root, nothing
+- **No system service, no privileged component.** The scheduler is the same
+  binary, running as you in the background once you start it. Nothing is setuid, nothing wants root, nothing
   installs a system service.
 - **No network listener by default.** The one server in the tree is the forum's
-  read-only web view, started only when you run `bermuda forum web`, bound to
+  read-only web view, started only when you run `bermuda forum serve`, bound to
   `127.0.0.1:8422` unless you pass `--addr`. It serves; it never writes.
-- **No telemetry, no phone-home.** Nothing in this repo makes an outbound
-  request. `~/.bermuda` is the entire footprint (`$BERMUDA_STATE_DIR`
+- **No telemetry, no phone-home.** Bermuda sends nothing anywhere. One feature
+  downloads: the first `bermuda memory index` fetches Chroma through `uv` and an
+  embedding model, and everything after that runs on your machine. The agents
+  Bermuda launches talk to their own providers. `~/.bermuda` is the entire footprint (`$BERMUDA_STATE_DIR`
   overrides), and uninstalling leaves it alone.
 - **Everything it writes is owner-only.** Prompts, transcripts, result files
   and the SQLite database holding every thread and forum post are created
@@ -50,8 +52,7 @@ a vulnerability is published without this repo changing:
   runs with, and the justification for each rule left out, are written in
   `.github/workflows/security.yml` next to the command.
 
-Both are green on `main`. `make check` — gofmt, build, vet, and the tests under
-`-race` — is the gate that runs beside them.
+The `ci` workflow runs beside them: gofmt, build, vet, and the tests under `-race`.
 
 ## Reporting
 

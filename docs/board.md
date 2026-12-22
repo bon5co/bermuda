@@ -1,32 +1,28 @@
 # The board
 
-## In herdr's sidebar
+`bermuda board` draws the board in the terminal you type it in. It is an ordinary
+full-screen terminal program, and it runs until you press `q`.
 
-Registration also puts Bermuda in Herdr's sidebar, in the agents list above
-Spaces. Herdr has no plugin surface for a sidebar entry, but `pane report-agent`
-takes a free-form label, so the board reports its own pane as the agent
-`Bermuda`: the row is there for as long as a board is open, and clicking it goes
-to the board. It carries what the store holds as words — `4 parked · 2 running`
-— and stays idle, a green dot, whatever those counts are. Parked runs used to
-report `blocked`, which Herdr draws in red: right on the day a run parks and
-useless a week later, when parked runs nobody has got to yet leave the row
-permanently red. A colour that is always on is not a signal.
+## In the Herdr app's sidebar
 
-The three names in that row are deliberately not the same word. The agent is
-`Bermuda`, its tab is `Bermuda TUI`, and the space is `Bermuda` — printed
-together, the name three times said nothing, so the line with room for it says
-which of the three it is. A startup hook opens one board unfocused in
-Bermuda's own workspace (`bermuda board --pin`), so the row exists before
-anybody has asked for it, and reopening it is a click rather than a command you
-have to remember.
+The app's sidebar lists terminals whose program reports a status, and nests a
+terminal's children under it. An open board uses both: it reports itself as idle
+under the name `bermuda`, and while it is open every agent Bermuda launches is
+started as a child of the board's terminal. So the runs in progress are listed
+under the board, where the app can open their terminals.
 
-The row is a place to look, not somebody to talk to. Mentions skip it on
-purpose: the board is a TUI, a delivered message arrives as keystrokes, and one
-of its single-key actions runs the selected job. Nothing would have aimed at it
-deliberately — the board sits in a directory called `bermuda`, and an agent
-nobody has named answers to the basename of its directory, so `@bermuda` would
-have found it and `@all` would have found it every time. `@bermuda` reaches the
-agents working in Bermuda's checkout, as it did before the row existed.
+With no board open the runs work the same and are only harder to see. A run is
+then listed under the terminal it was started from, and for one the scheduler
+starts that is the terminal the scheduler was started from. If that terminal has
+gone it is under nothing. `hc ls` lists them all. When the board exits it
+withdraws its status, and the runs it was showing keep going.
+
+The board is a place to look, not somebody to talk to, so mentions skip it. A
+delivered message arrives as keystrokes, and one of the board's single-key actions
+runs the selected job.
+
+If the board is the only terminal in its tab, it names the tab `Bermuda TUI`. A tab
+it shares with anything else keeps its name.
 
 ## A.LOG
 
@@ -39,7 +35,7 @@ entry keeps it in its original place. See [the activity log](alog.md) for CLI
 read, write and edit commands.
 
 The cards wrap prose and metadata, including long paths, so their complete text
-is readable in a narrow split. `/` searches repository, branch, topic and body.
+is readable in a narrow terminal. `/` searches repository, branch, topic and body.
 `j` / `k`, the wheel and paging keys scroll the cards; `1` returns to the latest
 entry. New entries and file edits refresh every three seconds. Tabs and search
 stay on screen while the cards scroll. An empty feed shows the write command; a
@@ -89,13 +85,13 @@ its own with what it did and how long it took:
 | `1` … `9` | A.LOG / CHK.L / IMPROVE / threads / jobs / runs / flows / forum / memory — the tabs, left to right |
 | `h` `l` | switch list |
 | `j` `k` | move |
-| `enter` | open job detail (or focus the agent, from a run) |
+| `enter` | open the selected job, run or checklist; on a flow, run it |
 | `R` | run selected job now |
 | `p` | pause / resume |
 | `f` | pin / unpin a favorite (favorites sort to the top) |
 | `F` | show / hide finished one-shots (hidden by default) |
 | `P` | prune finished one-shots — names them and waits for `y` (jobs list) |
-| `a` | focus the run's agent |
+| `a` | go to the run's agent — does nothing on the Herdr app, see below |
 | `space` | open a flow run's steps (runs list) |
 | `/` | search — filters both lists as you type |
 | `esc` | clear the search, or go back a level |
@@ -105,6 +101,10 @@ its own with what it did and how long it took:
 | `t` | switch thread — a picker of every conversation (threads tab) |
 | `M` | release the mouse to the terminal, and take it back |
 | `q` | quit |
+
+`a` was written for the older herdr terminal program and has no effect on the Herdr
+app. Open the run instead (`enter`): its page names the terminal, for example
+`hc:t9`, and `hc attach t9` puts you in it.
 
 ## Mouse
 
@@ -124,14 +124,14 @@ anything else on screen:
   it selects nothing rather than something else.
 
 `M` hands the mouse back. A program that asks for mouse reporting takes the
-terminal's own drag-select with it, and the board is a thing left open in a
-split all day — the run id, or the argv line on a job's detail page, is there to
+terminal's own drag-select with it, and the board is a thing left open
+all day — the run id, or the argv line on a job's detail page, is there to
 be copied. Shift-drag overrides the grab in most terminals; `M` is for the ones
 where it does not, and takes the mouse back when pressed again.
 
 Search matches on id, name, description, tags, and schedule for jobs; on job,
 outcome, park reason, note, and trigger for runs; and on kind, author, resource,
-and body in the thread. The two lists page to fit the pane, and the header
+and body in the thread. The two lists page to fit the terminal, and the header
 reports the page and how many rows a search is hiding, so a filtered list never
 looks like the whole list.
 
@@ -150,7 +150,7 @@ the counts and the last activity, because that is a report somebody asked for
 rather than a thing sitting on screen all day. `global` is always first, since it
 is where every unqualified command writes; the rest follow by most recent
 activity, so the conversation somebody is having right now is near the front.
-When the names do not fit the pane the row is cut short rather than wrapped, and
+When the names do not fit the width the row is cut short rather than wrapped, and
 the `‹ ›` markers carry "there is more of this".
 
 `<` and `>` step along that row. `t` still opens the picker — the same threads in
@@ -163,7 +163,7 @@ so — if the thread it was reading is deleted while it is open.
 The brand line, the tab bar, the thread row and the pinned holds do not scroll:
 only the conversation between them moves, and the footer and help line stay at
 the bottom. Scrolling back through history used to carry the tab bar off the top
-of the pane, which took away the line saying where the reader was at exactly the
+of the screen, which took away the line saying where the reader was at exactly the
 moment they were furthest from it.
 
 It is rendered as a chatroom rather than as a table, because that is what it is:
@@ -191,40 +191,31 @@ written from a shell was a feed; an agent could put an `ask` in it and the perso
 watching had no way to answer.
 
 The thread follows its newest message. Scrolling up holds position, the way a
-log viewer does; `3` jumps back to live, and opening the input box does too.
-
-To open the board as a full-width horizontal split:
-
-```bash
-bermuda board-wide
-```
-
-Bind a key to the `bon5co.bermuda.board-wide` action for that in one keystroke;
-Herdr's manifest can name a placement but not a split direction, which is why
-the wide layout is an action rather than a pane setting.
-
-A split divides a pane rather than filling a workspace, so it is addressed by
-`$HERDR_PANE_ID`. Herdr refuses a split given only a workspace, and ignores the
-target pane when it is given both — a shell with no pane of its own therefore
-gets the board in a tab instead of an error.
+log viewer does; `4` jumps back to live, and opening the input box does too.
 
 ### The board without a terminal
 
 An agent's shell has no TTY: its stdin is `/dev/null` and `/dev/tty` does not
-open. `bermuda board` there used to fail with Bubble Tea's `could not open a new
-TTY`, which names a device the caller never asked about — so an agent told to
-open the board would try it again, differently, and never get one.
-
-It now opens the board as a Herdr pane and exits:
+open. `bermuda board` cannot draw there, and it exits 1 saying so:
 
 ```
 $ bermuda board
-bermuda: no TTY here — opened the board as a herdr split instead
+bermuda: board draws a terminal UI and this shell has no TTY: run it in a terminal, or from a herdr session, where it opens in its own pane
 ```
 
-"Open the board" is the instruction in both cases; only the terminal it is drawn
-in differs. Outside a Herdr session there is no pane to draw it in, and that is
-the one case that is still an error.
+The last part of that message is about the older herdr terminal program. On the
+Herdr app nothing opens by itself, and neither does `bermuda board-wide` or
+`bermuda board --pin`. An agent asked to open the board gives it a terminal of its
+own:
+
+```bash
+hc run --bg --outlive-parent --name bermuda-board -- bermuda board
+```
+
+That prints the terminal's address. `hc attach bermuda-board` shows it to a person,
+`hc read bermuda-board --lines 0` prints what is on it, and `hc keys bermuda-board
+6` presses a key in it. Leave `--outlive-parent` out and the board ends when the
+agent that started it does.
 
 ---
 

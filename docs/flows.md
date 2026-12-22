@@ -132,10 +132,10 @@ instead.
 
 A team of people does not work that way: they say what they found where the
 others can hear it, and the record outlives whoever was in the room. Bermuda
-already has that shape — [a thread belongs to a herdr
-workspace](threads.md#the-workspace-is-the-thread), and every agent in that space
-is in the thread without joining it. So **a flow run opens a space of its own**,
-every step's tab is created inside it, and all of them read and write one thread:
+already has that shape — [a thread belongs to a
+space](threads.md#the-space-is-the-thread), and every agent in that space is in the
+thread without joining it. So **a flow run opens a space of its own**, every step's
+terminal belongs to it, and all of them read and write one thread:
 
 ```
 run  20260730T101500Z-triage
@@ -162,6 +162,10 @@ is exactly the finding a later step would otherwise go looking for.
 The chain still carries the verdict, and `{{previous}}` is still one published
 line rather than a transcript. The thread carries the evidence.
 
+The space is a record Bermuda keeps in herdr-core, not a space in the Herdr app's
+window, so a flow run never changes what is on your screen. `bermuda thread list`
+shows it while it is open, and `bermuda flow status <run>` prints its id.
+
 - **The space is per run, not per flow.** Two runs of one flow are two
   investigations, and merging them would hand the second run's second step the
   first run's stale conclusions.
@@ -170,50 +174,42 @@ line rather than a transcript. The thread carries the evidence.
   did. If the space has gone in the meantime a new one is opened and the old
   thread id is named on stderr — the earlier findings are still readable, and
   nothing pretends the record is continuous when it is not.
-- **A finished flow gives its space back**, the way a finished run gives its tab
-  back; a parked one leaves it open, because a human has to look at it. Closing
-  is not deleting: `bermuda thread log --thread <id>` reads every word of a
-  closed thread, and `bermuda flow status` prints the command.
+- **A finished flow gives its space back**, the way a finished run gives its
+  terminal back; a parked one leaves it open, because a human has to look at it.
+  Closing is not deleting: `bermuda thread log --thread <id>` reads every word of
+  a closed thread, and `bermuda flow status` prints the command.
 - **A parked run says so in its own room.** The thread gets the ending — `flow
   triage parked: 1/3 steps, parked at verify (loop_stuck) — resume with: bermuda
   flow resume <run>` — the space is relabelled `FLOWS:triage:a1B2c3 · parked
-  verify (loop_stuck)`, and one tab opens on the run directory where
-  `result.json`, `result.attempt-N.json` and `output.txt` are. A flow of `run:`
-  steps has no agent pane at all, so without that tab the room is a blank shell
-  and the verdict lives only in the database.
-- **Closing the space is the acknowledgement.** Bermuda never closes a parked
-  run's space, because "somebody has seen this" is not a thing the harness can
-  know. Herdr refuses to close the last tab in a workspace, so the room outlives
-  every tab in it and there is exactly one gesture that ends it. A resume takes
-  the verdict back off the label, so a room that says parked is parked.
-- **On herdr-core the gesture is a command.** There a flow's space is Bermuda's
-  own record, not a window, so there is nothing to close by hand: `bermuda flow
-  close <run>` ends the terminals left in the space, drops it and closes its
-  thread. The run stays parked with its verdict. The park message and `bermuda
-  flow status` name the command. It works on the herdr TUI too, where it closes
-  the workspace; a run that is still running is refused, and closing twice says
-  the space is already closed. So does closing a space that is no longer this
-  run's: the TUI hands workspace ids out again after a restart, so the command
-  goes by the space's `FLOWS:<flow>:` name and leaves anything else alone. When
-  herdr cannot say what the space is called, nothing is closed and the reason is
-  printed. Typed in a terminal of the space itself, or in one started from there, it
-  does all of this first and those terminals go last, a moment after the message.
-- **On herdr-core a resume does not guess either.** Only "there is no such space"
-  opens a new one. When the core does not answer, the resume asks again for a few
-  seconds and then stops with that error; the run stays parked as it was, and the
-  same command can be given again.
-- **A resumed step starts afresh on herdr-core.** The terminal its earlier attempt
-  left open, at a start-up dialog for instance, is ended first. If the agent in it is
-  still working the resume is refused and names the terminal, and so it is when the
-  resume was typed in that terminal itself; nothing is ended then.
-- **A run is resumed on the backend it was started on.** On the other one the resume
-  is refused, as `flow close` is, and the message gives the command that works.
-- **Unless the flow says `close_on_park: true`.** A stable line whose parks are
-  read from the thread and `bermuda flow status` sets it at the top of the file,
-  so a daily run that parks does not leave a window behind. The thread still
+  verify (loop_stuck)`, and one terminal opens in the run directory, where each
+  step's `result.json`, `result.attempt-N.json` and `output.txt` are under `steps/`.
+  `hc ls` lists it.
+- **`bermuda flow close <run>` is the acknowledgement.** Bermuda never closes a
+  parked run's space by itself, because "somebody has seen this" is not a thing the
+  harness can know. The command ends the terminals left in the space, drops it and
+  closes its thread. The run stays parked with its verdict. The park message and
+  `bermuda flow status` name the command.
+- **What `flow close` refuses.** A run that is still running. A second close says
+  the space is already closed and exits 0, and so does closing a space that is no
+  longer this run's. When herdr-core cannot say what the space is called, nothing is
+  closed and the reason is printed. Typed in a terminal of the space itself, or in
+  one started from there, it does everything else first, and those terminals go
+  last, a moment after the message.
+- **A resume takes the verdict back off the label**, so a space that says parked is
+  parked. It opens a new space only when herdr-core says the old one does not exist.
+  When herdr-core does not answer, the resume asks again for a few seconds and then
+  stops with that error; the run stays parked as it was, and the same command can be
+  given again.
+- **A resumed step starts afresh.** The terminal its earlier attempt left open, at a
+  start-up dialog for instance, is ended first. If the agent in it is still working
+  the resume is refused and names the terminal, and so it is when the resume was
+  typed in that terminal itself; nothing is ended then.
+- **A flow with `close_on_park: true` closes its space when it parks.** A stable
+  line whose parks are read from the thread and `bermuda flow status` sets it at the top of the file,
+  so a daily run that parks does not leave a space behind. The thread still
   gets the ending and the resume command and stays open; a resume opens a fresh
-  space, the same as when somebody closed the old one by hand.
-- **No herdr, no space, and the flow still runs.** The thread is how steps
+  space, the same as after a `flow close`.
+- **No herdr-core, no space, and the flow still runs.** The thread is how steps
   compare notes; it is not what makes them run in order. Every failure on this
   path degrades to what happened before the feature existed, with one line on
   stderr.
@@ -256,7 +252,7 @@ than two that drift — a flow's own step state dies with the run.
 ### Permissions
 
 Agent steps run with `--dangerously-skip-permissions` **by default**. That is not
-a convenience: a flow step has nobody sitting in its pane, so a permission prompt
+a convenience: a flow step has nobody sitting at its terminal, so a permission prompt
 is a step that waits out its grace and then parks. Every agent step in a flow is
 unattended by construction.
 
@@ -393,7 +389,7 @@ is on, and how the last run went. The step list is the point of it — the table
 has room for a count, and `4` says nothing about whether the fourth step is the
 one that verifies. A long sequence is cut with the rest counted out loud, and a
 flow that would not parse gets the parser's own complaint here rather than an
-empty panel. As on the jobs tab, the panel is dropped when the pane is too
+empty panel. As on the jobs tab, the panel is dropped when the terminal is too
 narrow to render it legibly.
 
 A flow *run* stays one row in RUNS, because it was launched once, reading
@@ -498,7 +494,7 @@ carrying on.
 
 ### How a decision actually heals
 
-The steps of one run share a workspace and its thread, and the overwatch posts
+The steps of one run share a space and its thread, and the overwatch posts
 to the same thread. So a step re-run after a `goto` is not simply repeated: it
 reads what the overwatch concluded before it starts.
 
