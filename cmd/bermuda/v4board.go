@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/bon5co/bermuda/v4/internal/herdr"
+	"github.com/bon5co/bermuda/v4/internal/mention"
 	"github.com/bon5co/bermuda/v4/internal/store"
 )
 
@@ -121,4 +122,15 @@ func v4ShowCommand(ctx context.Context, hc *herdr.HC, addr string) string {
 		}
 	}
 	return "terminal.peek"
+}
+
+// v4BoardHerd is who an @name typed on the board can reach under the hc backend:
+// the agents `bermuda thread post` reaches, by the same rules. nil under the TUI
+// backend, whose client the board holds itself.
+func v4BoardHerd() mention.Herd {
+	hc, ok := hrdBackend().(*herdr.HC)
+	if !ok {
+		return nil
+	}
+	return mention.FromHerdr(hc)
 }

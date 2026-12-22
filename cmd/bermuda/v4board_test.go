@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/bon5co/bermuda/v4/internal/herdr/herdrtest"
+	"github.com/bon5co/bermuda/v4/internal/mention"
 	"github.com/bon5co/bermuda/v4/internal/store"
 )
 
@@ -232,8 +233,8 @@ func TestV4BoardElsewhereUnderTheTUIIsUnchanged(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "no TTY") {
 		t.Errorf("err = %v", err)
 	}
-	if v4TUIOnly("board --pin") != nil || v4FocusRun() != nil {
-		t.Error("the TUI backend is refused its own commands")
+	if v4TUIOnly("board --pin") != nil || v4FocusRun() != nil || v4BoardHerd() != nil {
+		t.Error("the TUI backend does not get its own commands and client")
 	}
 }
 
@@ -286,6 +287,38 @@ func TestV4FocusRunOnHC(t *testing.T) {
 				t.Errorf("herdr-app was asked %v, want one %s for t7", calls, tc.asked)
 			}
 		})
+	}
+}
+
+// The herd the board is given on hc: a registered agent gets the message in its
+// terminal, @all stops at the thread's space, and the board does not write to itself.
+func TestV4BoardHerdOnHCReachesRegisteredAgents(t *testing.T) {
+	hc, _ := v4Env(t, "t9", false) // the board's own terminal
+	hc.OnRPC("terminal.list", thrTerminals(
+		thrAgentJSON("t1", "/w/a", `"bermuda.name":"ada"`),
+		thrAgentJSON("t3", "/w/c", `"bermuda.name":"cy"`),
+		v4BoardUp))
+	hc.OnCLI("send", herdrtest.Out(`{"started":true}`))
+	herd := v4BoardHerd()
+	if herd == nil {
+		t.Fatal("no herd on hc: the board would ask the TUI's herdr who is live")
+	}
+	for _, tc := range []struct{ body, workspace, want string }{
+		{"@ada ready", "", "told ada (hc:t1)"},
+		{"@all ready", "hc:spa2", "told cy (hc:t3)"},
+	} {
+		before := len(hc.CLI("send"))
+		res, err := mention.Deliver(context.Background(), herd, mention.Message{
+			Thread: "global", Author: "handler", Body: tc.body, Workspace: tc.workspace}, mention.Me("handler"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := mention.Status(res); got != tc.want {
+			t.Errorf("%q: %q, want %q", tc.body, got, tc.want)
+		}
+		if n := len(hc.CLI("send")) - before; n != 1 {
+			t.Errorf("%q: typed into %d terminals, want 1", tc.body, n)
+		}
 	}
 }
 

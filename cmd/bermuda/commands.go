@@ -103,6 +103,7 @@ func boardCmd(argv []string) error {
 		RunFlow:    func(flowID, input string) error { return startFlowFromBoard(s, flowID, input) },
 		ResumeFlow: func(runID string) error { return resumeFlowRun(s, runID) },
 		FocusRun:   v4FocusRun(),
+		Herd:       v4BoardHerd(),
 		// The one directory this installation keeps flows in, resolved once
 		// here: a board that worked it out for itself could end up listing a
 		// flow the command layer would not find.
