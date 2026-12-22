@@ -28,7 +28,7 @@ function run(t, view, id) {
   if (!r) return gone(t, "This run is no longer in the list", `See it with: bermuda run show ${id}`);
   const at = r.steps?.find(s => s.outcome !== "done"), steps = Boolean(r.steps?.length);
   const says = r.outcome === "parked" ? `Parked${at ? ` at ${at.id}` : ""}: ${lower(reason(r.park_reason))}`
-    : r.outcome === "running" && steps ? `Running, ${progress(r.steps)}` : outcome(r.outcome);
+    : r.outcome === "running" && steps ? `Running, ${progress(r)}` : outcome(r.outcome);
   // A flow's own note mostly counts the steps, which are listed below it.
   const note = steps && /^\d+\/\d+ steps/.test(r.note ?? "") ? null : r.note;
   const tone = r.outcome === "failed" ? t.ansi1 : r.outcome === "parked" ? t.foreground : t.muted;
@@ -36,7 +36,7 @@ function run(t, view, id) {
   return [
     block(title(t, r.job_name, says, mark(t, r.outcome), tone),
       buttons.length > 0 && h_flex().w_full().flex_wrap().gap(8).pt(4).children(buttons),
-      view.confirming === r.id && closeQuestion(t, view, r),
+      view.asked?.id === r.id && closeQuestion(t, view, r),
       view.whereNote(r) && para(t, view.whereNote(r), t.muted)),
     note && block(label(t, "Note"), para(t, note)),
     block(facts(t, [
@@ -46,7 +46,8 @@ function run(t, view, id) {
       ["Before this", r.earlier ? `Parked ${count(r.earlier, "more time")}` : null],
       ["Run", r.id],
     ])),
-    steps && block(label(t, "Steps"), v_flex().w_full().gap(6).children(r.steps.map(s => step(t, s)))),
+    steps && block(label(t, "Steps"), v_flex().w_full().gap(6).children(r.steps.map(s => step(t, s))),
+      r.steps_total && para(t, `And ${r.steps_total - r.steps.length} more`, t.muted)),
     r.thread && messages(t, view, r.thread, "What the steps told each other"),
   ];
 }
@@ -65,8 +66,8 @@ function closeQuestion(t, view, r) {
   return v_flex().w_full().p(12).gap(10).rounded(8).border_1().border_color(t.input).bg(t.raised)
     .child(para(t, `Close the space of ${r.job_name} and end ${open === 1 ? "its terminal" : `its ${open} terminals`}? The run stays parked and can still be resumed.`))
     .child(h_flex().gap(8)
-      .child(button(t, "close-keep", "Keep open", () => { view.confirming = null; }, { primary: true }))
-      .child(button(t, "close-yes", "Close space", cx => view.closeRun(r, cx))));
+      .child(button(t, "close-keep", "Keep open", () => view.withdraw(), { primary: view.marked === "keep", keys: view.keepKey }))
+      .child(button(t, "close-yes", "Close space", cx => view.closeRun(r, cx), { primary: view.marked === "close", keys: view.closeKey })));
 }
 
 function messages(t, view, id, name) {
@@ -110,6 +111,8 @@ function flow(t, view, id) {
     last && v_flex().w_full().flex_none().px(4).pt(4).child(heading(t, "Last run"))
       .child(row(t, "flow-last", { glyph: mark(t, last.outcome), title: when(last.started_at, view.snap.generated_at), aside: ago(last.started_at),
         line: runLine(last), open: cx => view.show({ kind: "run", id: last.id }, "runs", cx) })),
+    // Its last run can be older than the runs listed.
+    f.last && !last && block(label(t, "Last run"), para(t, `${outcome(f.last.outcome)} ${agoLong(f.last.started_at)}`), para(t, `See it: bermuda run show ${f.last.run}`, t.muted)),
   ];
 }
 

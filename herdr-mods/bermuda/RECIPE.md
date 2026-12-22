@@ -15,12 +15,13 @@ Top to bottom, in the pane's own surface color (`surface`), text 13 px and 12 px
 1. **Banners**, full width on `raised` with a hairline below, only when there is something
    to say: a failed action with Bermuda's own message and a × to dismiss it, "Can't read
    bermuda right now" with the time of what is still shown, "Scheduler stopped" with a
-   **Start** button, and files that can't be read.
+   **Start** button, and files that can't be read in full.
 2. **"3 need you"**: a box with a 1 px `blocked` border, a `blocked` tint (14 hex alpha) and
    radius 10. One row per thing: a person icon for an agent waiting on an answer or a
    checklist item waiting on somebody, two bars for a parked run. Name, age, one line on
    why, and one button: **Go to agent**, **Open terminal**, **Resume**, **Run again** or
    **View list**. It shows as many rows as fit in 40% of the pane, up to 5, then "Show 4 more".
+   The number counts everything that waits, so under a long list it says "50 of 72 shown here".
 3. **Tabs**, 28 px high: Runs, Jobs, Threads, Checklists, A.LOG. On the right, from 520 px,
    "Scheduler on", and from 640 px Bermuda's version too.
 4. **The list.** Rows are at least 46 px: a mark, a name with its age on the right, and one
@@ -30,8 +31,10 @@ Top to bottom, in the pane's own surface color (`surface`), text 13 px and 12 px
    doesn't parse in red with the line at fault; one-time jobs that are done come last.
    A.LOG entries are whole: topic, repo and branch, age, text.
 5. **Details** of the row you picked. From 760 px they sit right of the list, behind a
-   hairline (the list takes 44%, at most 460 px), and start on the first row. Narrower, they
-   take the list's place under a "Back to Runs" button, and the red box folds to one line.
+   hairline (the list takes 44%, at most 460 px), and start on the row that is first then.
+   They stay on it: a newer run is a new row in the list, and never changes the details.
+   Narrower, they take the list's place under a "Back to Runs" button, and the red box folds
+   to one line.
    A run shows its state, buttons, note, start, length, input, id, steps, and what its steps
    told each other. A job shows its schedule and recent runs, a thread its last 50 messages
    of the past 7 days, newest first, a checklist its open items.
@@ -50,15 +53,24 @@ report `working`, `done` or `idle` change nothing here: the run's own outcome de
 **Go to agent** focuses the pane that shows the run's terminal. If none does, the button
 says **Open terminal** and gives the terminal a tab. **Run now**, **Run again** and
 **Resume** start at once and read "Starting" or "Resuming" until the run shows up. Only
-**Close space** can end something, so it says how many terminals end and asks, with
-"Keep open" as the marked choice; with no terminal open there it just closes.
+**Close space** can end something, so it says how many terminals end and asks; with no
+terminal open there it just closes.
+
+**The question** is answered by its own two buttons and nothing else. "Keep open" is marked
+first, drawn in `solid`. Left, right and Tab move the mark, and Enter gives the marked
+answer. Escape keeps the space open. Moving the outline, picking another row, resuming the run
+or going to another tab takes the question away with nothing closed, and so does the run
+going on by itself.
 
 **Keys**, once the pane has the keyboard (click it, or `pane.go`): up, down, `j`, `k` move
-through the red box and the list, with an `accent` outline; Enter opens, or says yes to
-closing; Escape says no, goes back, then drops the outline; 1 to 5 pick a tab. The same
-steps are mod commands for `keys.json` or `herdr-app do`: `bermuda.runs`, `jobs`,
-`threads`, `checklists`, `alog`, `next`, `prev`, `open`, `back`, `run`, `go`, `resume`,
-`close`, `start`, `refresh`, `focus`. `run`, `go`, `resume` and `close` act on the details shown.
+through the red box and the list, with an `accent` outline; Enter opens the outlined row;
+Escape goes back, then drops the outline, then starts the details over on the first row;
+1 to 5 pick a tab. While the question is open, Enter, Escape, left, right and Tab are for it.
+Enter on a button that has the keyboard is that button's alone. The same steps are mod
+commands for `keys.json` or `herdr-app do`: `bermuda.runs`, `jobs`, `threads`,
+`checklists`, `alog`, `next`, `prev`, `open`, `back`, `left`, `right`, `other` (Tab),
+`run`, `go`, `resume`, `close`, `start`, `refresh`, `focus`. `run`, `go`, `resume` and
+`close` act on the details shown, whatever has started since.
 
 **Reading.** One `bermuda board --json` every 5 seconds. Every 30 while the pane's tab isn't
 the one shown. None while the window is hidden, minimized or covered, and one right away when
@@ -125,13 +137,18 @@ the shared value `bermuda.path`; the prop wins over it.
 - **Call `cx.notify()` before acting on `nextCommand()`.** After a hot reload the old build's loop
   still gets one command; that call ends it before it acts on old data.
 - **Resuming a flow that was started by hand:** Bermuda doesn't record its folder. The pane uses
-  the one its agents' terminals ran in, else the focused terminal's. A flow started by a job
-  uses the job's.
+  the one its agents' terminals ran in, else the focused terminal's, else the shown space's.
+  A terminal or a space on another machine is passed over: its folder is not one here. A flow
+  started by a job uses the job's.
+- **Keep one mark for each launch, not for each job.** `bermuda job run` can still be ending
+  after its run was read as done, and by then the same job may have been started again.
+- **Never let a position stand for a run.** The first row is another run a second later.
 - **What it can't do:** start a flow (most need an input), tick a checklist item, write in a
   thread, or show another machine's Bermuda. IMPROVE, forum and memory stay in `bermuda board`.
   Pressing the key twice opens two panes.
-- **Limits:** the snapshot holds the newest 50 runs plus those running or needing you, 200 jobs,
-  50 threads, 30 checklists and 30 log entries. A list that was cut says how many there are.
+- **Limits:** the snapshot holds the newest 50 runs plus those running or needing you, 40 steps
+  of a run, 200 jobs, 100 flows, 50 threads, 30 checklists and 30 log entries. A list that was
+  cut says how many there are, as in "100 of 130 flows".
 - Built and used on macOS with Herdr app 0.1.21 and herdr-core 0.1.23. Linux and Windows follow
   the same API and have not been tried.
 
@@ -146,7 +163,11 @@ the shared value `bermuda.path`; the prop wins over it.
 - **Open terminal** on an agent without a pane opens its tab; back in the pane the button now says
   "Go to agent" and goes there.
 - **Resume** on a parked flow carries on at the step that stopped. **Close space** asks when a
-  terminal is open there, and after yes the run leaves the box while staying parked.
+  terminal is open there, and after yes the run leaves the box while staying parked. Enter on
+  the fresh question closes nothing, and neither does Enter after moving to another row.
+- With nothing picked, a run that starts goes into the list while the details stay where they
+  are, and `herdr-app do bermuda.run` runs the job in the details.
+- `node --test herdr-mods/tests/` passes, from the root of the Bermuda repository.
 - With a flow file broken on purpose, **Resume** shows the line Bermuda complains about.
 - With `bermuda` off the `PATH` and in neither usual folder, the pane shows how to install it. With
   an unreadable store it shows Bermuda's error and keeps the last board.

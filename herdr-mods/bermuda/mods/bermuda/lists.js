@@ -98,7 +98,10 @@ export const EMPTY = {
   alog: ["No updates yet", "Agents write here: bermuda alog write --topic 'Release' --body 'What changed'"],
 };
 
-export const TOTAL = { threads: "Threads", checklists: "Checklists", alog: "Updates" };
+// The lists of a tab that can be cut, where that is not just the one it is named after,
+// and what is in a list, where that is not its name.
+export const CUT = { jobs: ["jobs", "flows"] };
+export const WORD = { alog: "updates" };
 
 // What waits on a person: an agent sitting at a question first, then parked runs,
 // then checklist items with somebody's name on them.

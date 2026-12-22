@@ -18,12 +18,14 @@ export function mark(t, outcome, size = 14) {
   }
 }
 
-export function button(t, id, label, action, { primary = false, busy = false, name = label } = {}) {
+// `keys` is a focus handle, for a button somebody has to be able to tell has the keyboard.
+export function button(t, id, label, action, { primary = false, busy = false, name = label, keys = null } = {}) {
   return Button.new(id).flex_none().h(28).px(11).rounded(7).border_1()
     .border_color(primary && !busy ? t.solid : t.input).bg(primary && !busy ? t.solid : t.raised)
     .text_color(primary && !busy ? t.solid_foreground : busy ? t.muted : t.foreground)
     .text_size(12).font_medium().accessibility_label(name).disabled(busy)
     .focus(el => el.border_color(t.accent))
+    .when(Boolean(keys), el => el.track_focus(keys))
     .when(!busy, el => el.cursor_pointer().hover(s => s.opacity(0.86)))
     // A press on a button inside a row must not reach the row as well.
     .on_click((_event, cx) => { cx.stop_propagation(); action(cx); cx.notify(); })
@@ -65,5 +67,6 @@ export const empty = (t, title, how) => v_flex().w_full().px(10).py(18).gap(5)
   .child(div().text_size(13).text_color(t.foreground).child(title))
   .when(Boolean(how), el => el.child(para(t, how, t.muted)));
 
+// Under a list that was cut: how much of it this is.
 export const more = (t, shown, total, what) => shown < total
-  ? [div().flex_none().px(10).py(8).text_size(11.5).text_color(t.muted).child(`${what} 1 to ${shown} of ${total}`)] : [];
+  ? [div().flex_none().px(10).py(8).text_size(11.5).text_color(t.muted).child(`${shown} of ${total} ${what}`)] : [];

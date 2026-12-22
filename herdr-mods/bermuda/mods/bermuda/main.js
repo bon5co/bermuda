@@ -4,7 +4,7 @@ import { View, div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, ScrollHandle, TextView } from "gpui-base";
 import { checking, focused, home, nextCommand, panes, props, run, setShared, settings, shared, spaces, terminals, theme, window } from "herdr";
 import { Client, INSTALL, NotFound, PATH_KEY, candidates, chosenPath, said, tooOld } from "./client.js";
-import { EMPTY, LISTS, TABS, TOTAL, needs, needsCount } from "./lists.js";
+import { CUT, EMPTY, LISTS, TABS, WORD, needs, needsCount } from "./lists.js";
 import { detail } from "./details.js";
 import { button, empty, heading, icon, iconButton, more, para } from "./ui.js";
 import { count } from "./words.js";
@@ -13,7 +13,9 @@ const POLL = 5000;         // while the pane is on screen
 const ASIDE = 30000;       // while its tab is not the one shown
 const WIDE = 760;          // list and details side by side from here
 const KEYS = { up: "prev", down: "next", k: "prev", j: "next", enter: "open", escape: "back",
+  left: "left", right: "right", tab: "other",
   1: "runs", 2: "jobs", 3: "threads", 4: "checklists", 5: "alog" };
+const ANSWERS = ["left", "right", "other"]; // keys that mean something only to an open question
 
 // The time of reading changes on every read; nothing else means nothing to draw.
 const withoutTime = text => text.replace(/"generated_at":"[^"]*",?/, "");
@@ -21,6 +23,9 @@ const same = (a, b) => a?.kind === b?.kind && a?.id === b?.id;
 
 const canResume = r => r.is_flow && ["parked", "failed"].includes(r.outcome);
 const canClose = r => r.is_flow && r.space_open && r.outcome !== "running";
+
+// Another machine's terminals are listed with its name in front, "vps/t7".
+const isHere = address => Boolean(address) && !String(address).includes("/");
 
 export default class Bermuda extends View {
   init(_props, cx) {
@@ -32,6 +37,9 @@ export default class Bermuda extends View {
     this.logs = new Map();      // thread id -> its messages
     this.tab = TABS.find(tab => tab.id === localStorage.getItem("tab"))?.id ?? "runs";
     this.handle = cx.focus_handle();
+    this.keepKey = cx.focus_handle();  // the two answers to "close this space?"
+    this.closeKey = cx.focus_handle();
+    this.mark = "keep";
     this.scroll = ScrollHandle.new();
     this.path = InputState.new({ placeholder: "~/bin/bermuda", value: shared(PATH_KEY) ?? "" });
     this.path.on("submit", (_e, cx) => this.usePath(this.path.value(), cx));
@@ -106,13 +114,14 @@ export default class Bermuda extends View {
 
   take(snap) {
     this.snap = snap;
-    for (const [key, since] of this.pending) {
+    for (const [key, { since, known }] of this.pending) {
       const [what, id] = [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)];
-      const seen = what === "job" ? snap.runs.some(r => r.job === id && Date.parse(r.started_at) >= since - 1500)
+      const seen = what === "job" ? snap.runs.some(r => r.job === id && !known.has(r.id) && Date.parse(r.started_at) >= since - 1500)
         : what === "resume" ? snap.runs.some(r => r.id === id && r.outcome === "running")
         : what === "start" && snap.scheduler.running;
       if (seen) this.pending.delete(key);
     }
+    if (this.confirming && !this.asked) this.withdraw(); // The run went on, or its space is closed.
   }
 
   soon(cx) { for (const ms of [400, 1500, 3000]) cx.timer.after(ms, cx => this.refresh(cx)); }
@@ -150,8 +159,10 @@ export default class Bermuda extends View {
 
   // ---- where a run is
 
+  runOf(target) { return target?.kind === "run" ? this.snap.runs.find(r => r.id === target.id) ?? null : null; }
+
   terminalsIn(r) {
-    const live = terminals().filter(one => one.state === "live" && !String(one.address).includes("/"));
+    const live = terminals().filter(one => one.state === "live" && isHere(one.address));
     return live.filter(one => {
       const of = one.labels?.["bermuda.run"] ?? "";
       return of === r.id || of.startsWith(`${r.id}-`) || `hc:${one.address}` === r.terminal
@@ -208,8 +219,10 @@ export default class Bermuda extends View {
     const go = this.goButton(t, r, "detail", r.outcome === "running" || r.park_reason === "blocked");
     const resume = this.resumeButton(t, r, "detail", !(go && r.park_reason === "blocked"));
     const closing = this.pending.has(`close:${r.id}`);
-    const close = canClose(r) && this.confirming !== r.id
-      ? button(t, `detail-close-${r.id}`, closing ? "Closing" : "Close space", cx => this.askClose(r, cx), { busy: closing, name: `Close the space of ${r.job_name}` }) : null;
+    // Pressing it leaves the keyboard on a button that is no longer there.
+    const ask = cx => { this.askClose(r, cx); this.handle.focus(); };
+    const close = canClose(r) && this.asked?.id !== r.id
+      ? button(t, `detail-close-${r.id}`, closing ? "Closing" : "Close space", ask, { busy: closing, name: `Close the space of ${r.job_name}` }) : null;
     return [go, resume, r.is_flow ? null : this.againButton(t, r, "detail", r.needs_you && !go), close].filter(Boolean);
   }
 
@@ -221,17 +234,19 @@ export default class Bermuda extends View {
   }
 
   // Marks what was asked for, does it, and says so if it went wrong. Nothing here
-  // holds up the pane.
+  // holds up the pane. The mark is this one's own: a launch can still be ending when
+  // the same job is started again.
   act(key, title, cx, work) {
     if (this.pending.has(key)) return;
-    this.pending.set(key, Date.now());
+    const mark = { since: Date.now(), known: new Set(this.snap?.runs.map(r => r.id)) };
+    this.pending.set(key, mark);
     this.failures = this.failures.filter(f => f.title !== title);
     this.soon(cx);
     cx.spawn(async cx => {
       let message = null;
       try { message = await work(); }
       catch (error) { message = error instanceof NotFound ? "bermuda is no longer where it was." : String(error.message ?? error); }
-      this.pending.delete(key);
+      if (this.pending.get(key) === mark) this.pending.delete(key);
       if (message) this.fail(title, message, cx);
       this.refresh(cx);
       cx.notify();
@@ -248,21 +263,54 @@ export default class Bermuda extends View {
   }
 
   // A job knows its folder. A flow started by hand ran where it was called, and only
-  // its agents' terminals still say where that was.
+  // its agents' terminals still say where that was. Bermuda runs on this computer, so
+  // the folder of a terminal on another one is no folder for it.
   resumeRun(r, cx) {
-    const folder = terminals().find(one => one.labels?.["bermuda.run"]?.startsWith(`${r.id}-`))?.cwd
-      ?? focused()?.cwd ?? spaces().find(space => space.active && !space.machine)?.folder;
+    this.withdraw();
+    const at = focused();
+    const folder = terminals().find(one => isHere(one.address) && one.labels?.["bermuda.run"]?.startsWith(`${r.id}-`))?.cwd
+      ?? (isHere(at?.terminal) ? at.cwd : null) ?? spaces().find(space => space.active && !space.machine)?.folder;
     this.act(`resume:${r.id}`, `Couldn't resume ${r.job_name}`, cx, () => this.client.launch(["flow", "resume", r.id], this.snap, folder || home()));
   }
 
   // Closing ends terminals, so it asks; with none open there is nothing to ask about.
   askClose(r, cx) {
-    if (this.terminalsIn(r).length) this.confirming = r.id;
-    else this.closeRun(r, cx);
+    if (!this.terminalsIn(r).length) { this.closeRun(r, cx); return; }
+    this.withdraw();
+    this.confirming = r.id;
+  }
+
+  // The run the open question is about. A question nobody can see is not open, and
+  // neither is one about a space that can no longer be closed.
+  get asked() {
+    const r = this.confirming && this.shown?.id === this.confirming ? this.runOf(this.shown) : null;
+    return r && canClose(r) ? r : null;
+  }
+
+  // Which answer Enter gives: "keep" until it is moved. The keyboard can also be on one
+  // of the two buttons itself, and then it is that one.
+  get marked() {
+    return this.keepKey.is_focused() ? "keep" : this.closeKey.is_focused() ? "close" : this.mark;
+  }
+
+  moveMark(name) {
+    const next = name === "left" ? "keep" : name === "right" ? "close" : this.marked === "keep" ? "close" : "keep";
+    this.takeKeyboardBack();
+    this.mark = next;
+  }
+
+  takeKeyboardBack() { if (this.keepKey.is_focused() || this.closeKey.is_focused()) this.handle.focus(); }
+
+  // Takes the question away with nothing closed. Its own controls are the only yes;
+  // moving on to something else is a no.
+  withdraw() {
+    this.takeKeyboardBack();
+    this.confirming = null;
+    this.mark = "keep";
   }
 
   closeRun(r, cx) {
-    this.confirming = null;
+    this.withdraw();
     this.act(`close:${r.id}`, `Couldn't close the space of ${r.job_name}`, cx, this.short(["flow", "close", r.id]));
   }
 
@@ -288,10 +336,13 @@ export default class Bermuda extends View {
 
   get wide() { return this.room.width >= WIDE && this.tab !== "alog"; }
 
-  // What the details side shows: what was picked, else the first row when there is a side for it.
+  // What the details side shows: what was picked, else the row that was first when
+  // there was a side to fill. It stays that one, not the first row: a run that starts
+  // later is news for the list, and must not slide under a button or a key.
   get shown() {
     if (!this.ready) return null;
-    return this.detail ?? (this.wide ? LISTS[this.tab](this).find(one => one.open)?.target ?? null : null);
+    if (this.detail || !this.wide) return this.detail;
+    return this.first ??= LISTS[this.tab](this).find(one => one.open)?.target ?? null;
   }
 
   // The needs-you rows that fit, all of them once asked for.
@@ -312,41 +363,50 @@ export default class Bermuda extends View {
 
   pick(tab) {
     this.tab = tab;
-    this.detail = null;
-    this.confirming = null;
+    this.putAway();
     this.cursor = null;
     localStorage.setItem("tab", tab);
   }
 
   show(target, tab, cx) {
     if (tab && tab !== this.tab) this.pick(tab);
-    if (!same(target, this.detail)) this.confirming = null;
+    if (!same(target, this.detail)) this.withdraw();
     this.detail = target;
     this.readLog(cx);
   }
 
+  // Nothing picked. The details start over on the row that is first now.
+  putAway() {
+    this.withdraw();
+    this.detail = null;
+    this.first = null;
+  }
+
   command(name, cx) {
-    const { shown } = this, walk = this.walk();
-    const r = shown?.kind === "run" ? this.snap.runs.find(one => one.id === shown.id) : null;
+    const { shown } = this, walk = this.walk(), r = this.runOf(shown);
     if (TABS.some(tab => tab.id === name)) { this.pick(name); this.readLog(cx); }
     else switch (name) {
       case "focus": this.handle.focus(); break;
       case "refresh": this.refresh(cx); break;
       case "next": case "prev": {
+        this.withdraw();
         const at = walk.findIndex(one => one.id === this.cursor);
         const row = walk[at < 0 ? 0 : Math.min(walk.length - 1, Math.max(0, at + (name === "next" ? 1 : -1)))];
         this.cursor = row?.id ?? null;
         if (row?.index !== undefined) this.scroll.scroll_to_item(row.index);
         break;
       }
+      case "left": case "right": case "other": if (this.asked) this.moveMark(name); break;
       case "open":
-        if (r && this.confirming === r.id) this.closeRun(r, cx);
-        else walk.find(one => one.id === this.cursor)?.open?.(cx);
+        if (!this.asked) walk.find(one => one.id === this.cursor)?.open?.(cx);
+        else if (this.marked === "close") this.closeRun(r, cx);
+        else this.withdraw();
         break;
       case "back":
-        if (this.confirming) this.confirming = null;
-        else if (this.detail) this.detail = null;
-        else this.cursor = null;
+        if (this.asked) this.withdraw();
+        else if (this.detail) this.putAway();
+        else if (this.cursor) this.cursor = null;
+        else this.putAway();
         break;
       case "run": {
         const id = shown?.kind === "job" ? shown.id : r?.job;
@@ -365,7 +425,11 @@ export default class Bermuda extends View {
     if (this.typing) return;
     const { control, alt, platform } = event.modifiers ?? {};
     const name = !control && !alt && !platform && KEYS[event.key];
-    if (!name) return;
+    if (!name || (ANSWERS.includes(name) && !this.asked)) return;
+    // Enter belongs to the button the keyboard is on, if it is on one. Moving the
+    // outline brings the keyboard back from there.
+    if (event.key === "enter" && !this.handle.is_focused()) return;
+    if (name === "next" || name === "prev") this.handle.focus();
     this.command(name, cx);
     cx.stop_propagation();
     cx.notify();
@@ -391,7 +455,7 @@ export default class Bermuda extends View {
         `${this.error}\nShowing what it said at ${this.clockAt()}. Trying again every ${POLL / 1000} seconds.`)] : []),
       ...(snap && !snap.scheduler.running ? [this.banner(t, "stopped", "alert", t.blocked, "Scheduler stopped", "Jobs won't start on their own.",
         button(t, "start", starting ? "Starting" : "Start", cx => this.start(cx), { primary: true, busy: starting, name: "Start the scheduler" }))] : []),
-      ...(snap?.errors.length ? [this.banner(t, "unread", "alert", t.ansi1, `${count(snap.errors.length, "file")} can't be read`, snap.errors.slice(0, 3).join("\n"))] : []),
+      ...(snap?.errors.length ? [this.banner(t, "unread", "alert", t.ansi1, `${count(snap.errors.length, "file")} can't be read in full`, snap.errors.slice(0, 3).join("\n"))] : []),
     ];
   }
 
@@ -409,13 +473,15 @@ export default class Bermuda extends View {
     const head = h_flex().h(28).flex_none().px(10).gap(8).items_center()
       .child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground).child(title));
     if (compact) return box.cursor_pointer().hover(s => s.bg(t.blocked + "24"))
-      .on_click((_e, cx) => { this.detail = null; cx.notify(); }).child(head.child(div().flex_none().text_size(12).text_color(t.foreground).child("Show")));
+      .on_click((_e, cx) => { this.putAway(); cx.notify(); }).child(head.child(div().flex_none().text_size(12).text_color(t.foreground).child("Show")));
     const { all, folds, rows: shown } = this.needsShown(), limit = Math.round(this.room.height * 0.5);
+    const listed = shown.length === all.length ? more(t, all.length, total, "shown here") : [];
     const rows = v_flex().id("needs-rows").w_full().children(shown.map(one => one.draw(t, this.lit(one))));
     return box.child(head)
       .child(shown.length * 50 > limit ? rows.h(limit).overflow_y_scrollbar().mode("hover") : rows)
       .when(folds, el => el.child(h_flex().px(6).py(4)
-        .child(button(t, "needs-more", this.allNeeds ? "Show fewer" : `Show ${all.length - shown.length} more`, () => { this.allNeeds = !this.allNeeds; }))));
+        .child(button(t, "needs-more", this.allNeeds ? "Show fewer" : `Show ${all.length - shown.length} more`, () => { this.allNeeds = !this.allNeeds; }))))
+      .children(listed);
   }
 
   lit(one) { return one.id === this.cursor && this.handle.is_focused(); }
@@ -437,16 +503,15 @@ export default class Bermuda extends View {
   }
 
   list(t, rows) {
-    const { snap, tab } = this;
-    const listed = snap[tab].length, { shown } = this;
+    const { snap, tab, shown } = this;
     return v_flex().id(`list-${tab}`).flex_1().min_h(0).min_w(0).px(4).pb(10).gap(1).overflow_y_scrollbar().mode("hover").track_scroll(this.scroll)
       .children(rows.length ? rows.map(one => one.head ? heading(t, one.head) : one.draw(t, this.lit(one), Boolean(shown) && same(one.target, shown))) : [empty(t, ...EMPTY[tab])])
-      .children(tab === "jobs" ? more(t, snap.jobs.length, snap.totals.jobs, "Jobs") : TOTAL[tab] ? more(t, listed, snap.totals[tab], TOTAL[tab]) : []);
+      .children((CUT[tab] ?? [tab]).flatMap(what => more(t, snap[what].length, snap.totals[what], WORD[what] ?? what)));
   }
 
   details(t, back) {
     return v_flex().id(`detail-${this.shown.kind}-${this.shown.id}`).flex_1().min_h(0).min_w(0).pb(16).overflow_y_scrollbar().mode("hover")
-      .when(back, el => el.child(h_flex().flex_none().px(14).pt(10).child(button(t, "back", `Back to ${TABS.find(tab => tab.id === this.tab).label}`, () => { this.detail = null; this.confirming = null; }))))
+      .when(back, el => el.child(h_flex().flex_none().px(14).pt(10).child(button(t, "back", `Back to ${TABS.find(tab => tab.id === this.tab).label}`, () => this.putAway()))))
       .children(detail(t, this));
   }
 

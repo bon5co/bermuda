@@ -137,6 +137,21 @@ with. Clear the environment first (the `isolate` helper in
 `internal/herdr/helpers_test.go` does), or a test run from inside a terminal of the
 app reaches the real one.
 
+## The Herdr app mod
+
+`herdr-mods/bermuda` is JavaScript that the app loads, so `go test` does not see it.
+Its tests are in `herdr-mods/tests` and need node 22.15 or newer and no packages:
+
+```bash
+node --test herdr-mods/tests/
+herdr-app check herdr-mods/bermuda/mods/bermuda    # with the app installed
+```
+
+They load the real `main.js` with stand-ins for the app's modules
+(`mod-harness.mjs`) and press its keys and buttons. How it looks they cannot say:
+for that, open it in a window of its own, with another `HERDR_APP_HOME`,
+`HC_SESSION` and `BERMUDA_STATE_DIR`, and take a `herdr-app shot`.
+
 ## End to end, as a stranger
 
 `demo/e2e.Dockerfile` starts from a bare Ubuntu with Go, git and the older herdr

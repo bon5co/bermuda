@@ -69,10 +69,10 @@ export function when(time, today) {
 export const schedule = text => text.replace(/(\d[hm])0m0s$/, "$1").replace(/(\d+m)0s$/, "$1").replace(/^every/, "Every");
 
 // Where a flow run got to: "2 of 4 · verify".
-export function progress(steps) {
+export function progress({ steps, steps_total }) {
   const done = steps.filter(s => s.outcome === "done").length;
   const at = steps.find(s => s.outcome !== "done");
-  return `${done} of ${steps.length}${at ? ` · ${at.id}` : ""}`;
+  return `${done} of ${steps_total ?? steps.length}${at ? ` · ${at.id}` : ""}`;
 }
 
 // What is wrong with a flow file, without the YAML reader's own preamble.
@@ -82,7 +82,7 @@ export const fault = text => text.replace(/^yaml: (unmarshal errors:)?\s*/, "").
 export function runLine(run) {
   const steps = run.steps?.length ? run.steps : null;
   switch (run.outcome) {
-    case "running": return steps ? `Running, ${progress(steps)}` : "Running";
+    case "running": return steps ? `Running, ${progress(run)}` : "Running";
     case "parked": {
       const at = steps?.find(s => s.outcome !== "done");
       return at ? `Stopped at ${at.id}: ${at.note || lower(reason(run.park_reason))}` : reason(run.park_reason);
