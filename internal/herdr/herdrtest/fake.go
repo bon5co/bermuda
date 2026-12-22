@@ -61,11 +61,11 @@ func newFake(t testing.TB, name string) *Fake {
 	root := t.TempDir()
 	f := &Fake{t: t, dir: filepath.Join(root, "scenario"), bin: filepath.Join(root, "bin", name)}
 	for _, d := range []string{filepath.Join(f.dir, "rules"), filepath.Join(f.dir, "calls"), filepath.Dir(f.bin)} {
-		if err := os.MkdirAll(d, 0o755); err != nil {
+		if err := os.MkdirAll(d, 0o750); err != nil {
 			t.Fatalf("herdrtest: %v", err)
 		}
 	}
-	if err := os.WriteFile(f.bin, []byte(script), 0o755); err != nil {
+	if err := os.WriteFile(f.bin, []byte(script), 0o700); err != nil { // #nosec G306 -- a stub the tests execute, owner-only
 		t.Fatalf("herdrtest: write stub: %v", err)
 	}
 	return f
@@ -199,7 +199,7 @@ func (r Rule) FaHeld() (release func()) {
 
 func (r Rule) write(name, content string) {
 	r.f.t.Helper()
-	if err := os.WriteFile(filepath.Join(r.dir, name), []byte(content), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(r.dir, name), []byte(content), 0o600); err != nil {
 		r.f.t.Fatalf("herdrtest: %v", err)
 	}
 }
@@ -219,7 +219,7 @@ func (f *Fake) rule(kind, key string, replies []Reply) Rule {
 	}
 	f.rules++
 	r := Rule{f: f, dir: filepath.Join(f.dir, "rules", fmt.Sprintf("%04d", f.rules))}
-	if err := os.MkdirAll(filepath.Join(r.dir, "replies"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(r.dir, "replies"), 0o750); err != nil {
 		f.t.Fatalf("herdrtest: %v", err)
 	}
 	r.write("kind", kind)
@@ -228,11 +228,11 @@ func (f *Fake) rule(kind, key string, replies []Reply) Rule {
 	r.write("count", "0")
 	for i, rep := range replies {
 		d := filepath.Join(r.dir, "replies", strconv.Itoa(i+1))
-		if err := os.MkdirAll(d, 0o755); err != nil {
+		if err := os.MkdirAll(d, 0o750); err != nil {
 			f.t.Fatalf("herdrtest: %v", err)
 		}
 		put := func(name, content string) {
-			if err := os.WriteFile(filepath.Join(d, name), []byte(content), 0o644); err != nil {
+			if err := os.WriteFile(filepath.Join(d, name), []byte(content), 0o600); err != nil {
 				f.t.Fatalf("herdrtest: %v", err)
 			}
 		}
