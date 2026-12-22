@@ -10,8 +10,9 @@ export const TABS = [
   { id: "runs", label: "Runs", back: "Runs" },
   { id: "jobs", label: "Jobs", back: "Jobs" },
   { id: "threads", label: "Threads", back: "Threads" },
-  { id: "checklists", label: "Checklists", back: "Checklists" },
+  { id: "checklists", label: "Checklists", tight: "Lists", back: "Checklists" },
   { id: "alog", label: "A.LOG", back: "A.LOG" },
+  { id: "improve", label: "IMPROVE", back: "IMPROVE" },
 ];
 
 function item(view, kind, id, draw) {
@@ -88,7 +89,14 @@ const alog = view => view.snap.alog.map(entry => ({
     .child(para(t, entry.body)),
 }));
 
-export const LISTS = { runs, jobs, threads, checklists, alog };
+const KIND = { discovery: "Discovery", mistake: "Mistake", recovery: "Recovery" };
+export const lessonLine = one => [KIND[one.kind], one.repo, one.branch].filter(Boolean).join(" · ");
+
+const improve = view => view.snap.improve.map(one => item(view, "lesson", one.id, (t, state) => row(t, `lesson-${one.id}`, {
+  ...state, title: one.topic, aside: ago(one.created), line: lessonLine(one),
+})));
+
+export const LISTS = { runs, jobs, threads, checklists, alog, improve };
 
 export const EMPTY = {
   runs: ["No runs yet", "A run shows up here when a job or a flow starts."],
@@ -96,28 +104,35 @@ export const EMPTY = {
   threads: ["No threads yet", "Start one: bermuda thread new widget"],
   checklists: ["Nothing open", "Start one: bermuda check new 'Ship the widget'"],
   alog: ["No updates yet", "Agents write here: bermuda alog write --topic 'Release' --body 'What changed'"],
+  improve: ["No lessons yet", "Agents write here: bermuda improve write --kind recovery --topic 'Cache' --body 'What failed and what fixed it'"],
 };
 
 // The lists of a tab that can be cut, where that is not just the one it is named after,
 // and what is in a list, where that is not its name.
 export const CUT = { jobs: ["jobs", "flows"] };
-export const WORD = { alog: "updates" };
+export const WORD = { alog: "updates", improve: "lessons" };
 
 // What waits on a person: an agent sitting at a question first, then parked runs,
-// then checklist items with somebody's name on them.
-export function needs(view) {
+// then checklist items with somebody's name on them. `key` is what Clear remembers a
+// row by: the run, or the words of the item, since an item's number moves. An agent at
+// a question has none. It is waiting this minute, so it can't be cleared away.
+export function needsAll(view) {
   const { snap } = view;
   const asking = snap.runs.filter(run => run.outcome === "running" && view.terminalOf(run)?.status === "blocked");
   const parked = snap.runs.filter(run => run.needs_you)
     .sort((a, b) => Number(b.park_reason === "blocked") - Number(a.park_reason === "blocked"));
   return [
     ...asking.map(run => needRun(view, run, reason("blocked"))),
-    ...parked.map(run => needRun(view, run, runLine(run) + (run.earlier ? `, ${run.earlier + 1} times` : ""))),
-    ...snap.checklists.flatMap(list => list.open.filter(i => i.blocked_on).map(i => needItem(view, list, i))),
+    ...parked.map(run => ({ ...needRun(view, run, runLine(run) + (run.earlier ? `, ${run.earlier + 1} times` : "")), key: `run:${run.id}` })),
+    ...snap.checklists.flatMap(list => list.open.filter(i => i.blocked_on)
+      .map(i => ({ ...needItem(view, list, i), key: `item:${list.name}:${i.text}` }))),
   ];
 }
 
-export const needsCount = view => view.snap.needs_you
+export const needs = view => needsAll(view).filter(one => !view.isCleared(one));
+export const clearedCount = view => needsAll(view).filter(one => view.isCleared(one)).length;
+
+export const needsCount = view => view.snap.needs_you - clearedCount(view)
   + view.snap.runs.filter(run => run.outcome === "running" && view.terminalOf(run)?.status === "blocked").length;
 
 const needRow = (t, id, { glyph, title, aside, line, action, open, focused }) =>

@@ -4,7 +4,7 @@ import { View, div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, ScrollHandle, TextView } from "gpui-base";
 import { checking, focused, home, nextCommand, panes, props, run, setShared, settings, shared, spaces, terminals, theme, window } from "herdr";
 import { Client, INSTALL, NotFound, PATH_KEY, candidates, chosenPath, said, tooOld } from "./client.js";
-import { CUT, EMPTY, LISTS, TABS, WORD, needs, needsCount } from "./lists.js";
+import { CUT, EMPTY, LISTS, TABS, WORD, clearedCount, needs, needsAll, needsCount } from "./lists.js";
 import { detail } from "./details.js";
 import { button, empty, heading, icon, iconButton, more, para } from "./ui.js";
 import { count } from "./words.js";
@@ -14,7 +14,8 @@ const ASIDE = 30000;       // while its tab is not the one shown
 const WIDE = 760;          // list and details side by side from here
 const KEYS = { up: "prev", down: "next", k: "prev", j: "next", enter: "open", escape: "back",
   left: "left", right: "right", tab: "other",
-  1: "runs", 2: "jobs", 3: "threads", 4: "checklists", 5: "alog" };
+  1: "runs", 2: "jobs", 3: "threads", 4: "checklists", 5: "alog", 6: "improve" };
+const CLEARED = "bermuda.cleared"; // what was cleared from the needs-you box, kept by the app
 const ANSWERS = ["left", "right", "other"]; // keys that mean something only to an open question
 
 // The time of reading changes on every read; nothing else means nothing to draw.
@@ -35,6 +36,7 @@ export default class Bermuda extends View {
     this.pending = new Map();   // what was asked for and has not shown up yet
     this.failures = [];
     this.logs = new Map();      // thread id -> its messages
+    this.lessons = new Map();   // lesson id -> its whole text
     this.tab = TABS.find(tab => tab.id === localStorage.getItem("tab"))?.id ?? "runs";
     this.handle = cx.focus_handle();
     this.keepKey = cx.focus_handle();  // the two answers to "close this space?"
@@ -113,6 +115,10 @@ export default class Bermuda extends View {
   }
 
   take(snap) {
+    // A bermuda from before these were in the snapshot.
+    snap.improve ??= [];
+    snap.totals.improve ??= 0;
+    for (const list of snap.checklists) list.ticked ??= [];
     this.snap = snap;
     for (const [key, { since, known }] of this.pending) {
       const [what, id] = [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)];
@@ -135,6 +141,7 @@ export default class Bermuda extends View {
 
   // The thread on screen, read again only once something was said in it.
   readLog(cx) {
+    this.readLesson(cx);
     const id = this.threadShown();
     if (!id || this.phase !== "ready") return;
     const size = this.snap.threads.find(thread => thread.id === id)?.messages ?? "closed";
@@ -153,6 +160,32 @@ export default class Bermuda extends View {
       log.reading = false;
       cx.notify();
     });
+  }
+
+  // The snapshot cuts long texts. A lesson has no limit, so the one shown is read whole.
+  readLesson(cx) {
+    const { shown } = this;
+    const one = shown?.kind === "lesson" && this.phase === "ready" && this.snap.improve.find(x => x.id === shown.id);
+    if (!one || !one.body.endsWith("…")) return;
+    const old = this.lessons.get(one.id);
+    if (old?.reading || old?.of === one.body) return;
+    const kept = { ...(old ?? {}), of: one.body, reading: true };
+    this.lessons.set(one.id, kept);
+    cx.spawn(async cx => {
+      try {
+        const result = await this.client.call(["improve", "read", one.id, "--json"]);
+        if (result.code !== 0) throw new Error(said(result));
+        kept.body = JSON.parse(result.stdout).body;
+        kept.error = null;
+      } catch (error) { kept.error = String(error.message ?? error); }
+      kept.reading = false;
+      cx.notify();
+    });
+  }
+
+  lesson(one) {
+    const kept = this.lessons.get(one.id);
+    return { body: kept?.of === one.body && kept.body ? kept.body : one.body, error: kept?.error };
   }
 
   log(id) { const log = this.logs.get(id); return log?.messages || log?.error ? log : null; }
@@ -352,6 +385,17 @@ export default class Bermuda extends View {
     return { all, folds, rows: folds && !this.allNeeds ? all.slice(0, fit) : all };
   }
 
+  // Clearing hides a row here and changes nothing in Bermuda. What is new since, a job's
+  // next parked run included, shows up as ever. Keys of rows that are gone are dropped.
+  isCleared(one) { return Boolean(one.key) && (shared(CLEARED) ?? []).includes(one.key); }
+
+  clearNeeds() {
+    this.withdraw();
+    setShared(CLEARED, needsAll(this).map(one => one.key).filter(Boolean));
+    this.allNeeds = false;
+    this.cursor = null;
+  }
+
   // Every row the keyboard can stand on, top to bottom.
   walk() {
     if (!this.ready || (this.detail && !this.wide)) return [];
@@ -417,6 +461,8 @@ export default class Bermuda extends View {
       case "go": if (r) this.goTo(r); break;
       case "resume": if (r && canResume(r)) this.resumeRun(r, cx); break;
       case "close": if (r && canClose(r)) this.askClose(r, cx); break;
+      case "clear": if (this.ready) this.clearNeeds(); break;
+      case "uncleared": setShared(CLEARED, null); break;
       case "start": if (this.ready && !this.snap.scheduler.running) this.start(cx); break;
     }
   }
@@ -466,8 +512,11 @@ export default class Bermuda extends View {
 
   // Above the tabs in every one of them. It gives way only to the room there is.
   needsBox(t, compact) {
-    const total = needsCount(this);
-    if (!total) return null;
+    const total = needsCount(this), hidden = compact ? 0 : clearedCount(this);
+    const again = hidden ? h_flex().id("cleared").flex_none().px(10).py(4).gap(8).items_center()
+      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(`${hidden} cleared`))
+      .child(button(t, "needs-again", "Show again", () => setShared(CLEARED, null), { name: `Show the ${hidden} cleared again` })) : null;
+    if (!total) return again && again.mx(10).mt(6);
     const title = `${total} ${total === 1 ? "needs" : "need"} you`;
     const box = v_flex().id("needs").flex_none().mx(10).mt(10).p(4).rounded(10).border_1().border_color(t.blocked).bg(t.blocked + "14");
     const head = h_flex().h(28).flex_none().px(10).gap(8).items_center()
@@ -475,27 +524,29 @@ export default class Bermuda extends View {
     if (compact) return box.cursor_pointer().hover(s => s.bg(t.blocked + "24"))
       .on_click((_e, cx) => { this.putAway(); cx.notify(); }).child(head.child(div().flex_none().text_size(12).text_color(t.foreground).child("Show")));
     const { all, folds, rows: shown } = this.needsShown(), limit = Math.round(this.room.height * 0.5);
+    const clearable = all.some(one => one.key);
     const listed = shown.length === all.length ? more(t, all.length, total, "shown here") : [];
     const rows = v_flex().id("needs-rows").w_full().children(shown.map(one => one.draw(t, this.lit(one))));
-    return box.child(head)
+    return box.child(head.when(clearable, el => el.child(button(t, "needs-clear", "Clear", () => this.clearNeeds(), { name: "Clear what needs you" }))))
       .child(shown.length * 50 > limit ? rows.h(limit).overflow_y_scrollbar().mode("hover") : rows)
       .when(folds, el => el.child(h_flex().px(6).py(4)
         .child(button(t, "needs-more", this.allNeeds ? "Show fewer" : `Show ${all.length - shown.length} more`, () => { this.allNeeds = !this.allNeeds; }))))
-      .children(listed);
+      .children(listed)
+      .children(again ? [again] : []);
   }
 
   lit(one) { return one.id === this.cursor && this.handle.is_focused(); }
 
   tabs(t, width) {
-    const tight = width < 380;
+    const tight = width < 440;
     const { version, scheduler } = this.snap;
     return h_flex().flex_none().h(44).px(tight ? 6 : 10).gap(tight ? 0 : 2).items_center().role("tab_list")
-      .children(TABS.map(({ id, label }, i) => {
+      .children(TABS.map(({ id, label, tight: short }, i) => {
         const on = this.tab === id;
-        return div().id(`tab-${id}`).role("tab").set_position(i + 1, TABS.length).aria_selected(on).flex_none().h(28).px(tight ? 7 : 10).flex().items_center().rounded(7)
+        return div().id(`tab-${id}`).role("tab").set_position(i + 1, TABS.length).aria_selected(on).flex_none().h(28).px(tight ? 6 : 10).flex().items_center().rounded(7)
           .text_size(12.5).when(on, el => el.bg(t.selected).font_medium()).text_color(on ? t.foreground : t.muted)
           .cursor_pointer().hover(s => s.bg(on ? t.selected : t.hover).text_color(t.foreground))
-          .on_click((_e, cx) => { this.pick(id); this.readLog(cx); cx.notify(); }).child(label);
+          .on_click((_e, cx) => { this.pick(id); this.readLog(cx); cx.notify(); }).accessibility_label(label).child(tight && short ? short : label);
       }))
       .child(div().flex_1())
       .when(scheduler.running && width >= 520, el => el.child(div().min_w(0).truncate().px(6).text_size(11.5).text_color(t.muted)

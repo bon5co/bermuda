@@ -83,8 +83,8 @@ export const cx = {
 export const snapshot = over => ({
   schema: 1, generated_at: new Date().toISOString(), version: "v4.0.0", bin: "/h/go/bin/bermuda", state_dir: "/h/.bermuda",
   fresh: false, scheduler: { running: true, stopped: false }, backend: { name: "hc" }, needs_you: 0,
-  runs: [], jobs: [], flows: [], threads: [], checklists: [], alog: [],
-  totals: { jobs: 0, flows: 0, threads: 0, checklists: 0, alog: 0 }, errors: [], ...over,
+  runs: [], jobs: [], flows: [], threads: [], checklists: [], alog: [], improve: [],
+  totals: { jobs: 0, flows: 0, threads: 0, checklists: 0, alog: 0, improve: 0 }, errors: [], ...over,
 });
 
 export const aRun = (id, job, outcome, over = {}) => ({ id, job, job_name: job, trigger: "scheduled", outcome,

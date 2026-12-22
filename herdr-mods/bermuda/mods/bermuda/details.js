@@ -3,7 +3,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { button, heading, icon, mark, para, row } from "./ui.js";
-import { jobLine, runNow } from "./lists.js";
+import { jobLine, lessonLine, runNow } from "./lists.js";
 import { ago, agoLong, count, fault, lower, outcome, progress, reason, runLine, schedule, took, when } from "./words.js";
 
 const block = (...children) => v_flex().w_full().flex_none().px(14).pt(12).gap(6).children(children.filter(Boolean));
@@ -127,23 +127,34 @@ function thread(t, view, id) {
 function checklist(t, view, id) {
   const list = view.snap.checklists.find(one => one.name === id);
   if (!list) return gone(t, "Nothing is open on this checklist any more", null);
-  const left = list.total - list.done;
+  const items = [...list.open, ...list.ticked.map(i => ({ ...i, done: true }))].sort((a, b) => a.index - b.index);
   return [
     block(title(t, list.title || list.name, `${list.done} of ${list.total} done`),
       list.repo && facts(t, [["Repo", list.repo], ["Branch", list.branch]])),
-    block(label(t, "Still open"), v_flex().w_full().gap(8).children(list.open.map(i => openItem(t, i))),
-      left > list.open.length && para(t, `And ${left - list.open.length} more`, t.muted)),
+    block(v_flex().w_full().gap(8).children(items.map(i => checkItem(t, i))),
+      list.total > items.length && para(t, `And ${list.total - items.length} more`, t.muted)),
   ];
 }
 
-const openItem = (t, i) => h_flex().w_full().gap(6).items_start()
+// The page as it is written: a box for each item, ticked or not.
+const checkItem = (t, i) => h_flex().id(`item-${i.index}`).w_full().gap(6).items_start()
   .child(h_flex().size(18).flex_none().items_center().justify_center()
-    .child(i.blocked_on ? icon("person", 14).text_color(t.blocked) : icon("dot", 14).text_color(t.muted)))
-  .child(v_flex().flex_1().min_w(0).child(para(t, i.text))
+    .child(icon(i.done ? "box-checked" : "box", 14).text_color(i.blocked_on ? t.blocked : t.muted)))
+  .child(v_flex().flex_1().min_w(0).child(para(t, i.text, i.done ? t.muted : t.foreground))
     .when(Boolean(i.blocked_on), el => el.child(para(t, `Waiting on ${i.blocked_on}${i.why ? `: ${i.why}` : ""}`, t.muted))));
 
 const gone = (t, what, how) => [block(title(t, what), how && para(t, how, t.muted))];
 
-const KINDS = { run, job, flow, thread, checklist };
+function lesson(t, view, id) {
+  const one = view.snap.improve.find(x => x.id === id);
+  if (!one) return gone(t, "This lesson is no longer in the list", `Read it with: bermuda improve read ${id}`);
+  const full = view.lesson(one);
+  return [
+    block(title(t, one.topic, `${lessonLine(one)} · ${agoLong(one.created)}`)),
+    block(para(t, full.body), full.error && para(t, full.error, t.ansi1)),
+  ];
+}
+
+const KINDS = { run, job, flow, thread, checklist, lesson };
 
 export const detail = (t, view) => KINDS[view.shown.kind](t, view, view.shown.id).filter(Boolean);

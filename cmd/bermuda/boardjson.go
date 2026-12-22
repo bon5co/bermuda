@@ -16,6 +16,7 @@ import (
 	"github.com/bon5co/bermuda/v4/internal/checklist"
 	"github.com/bon5co/bermuda/v4/internal/flow"
 	"github.com/bon5co/bermuda/v4/internal/herdr"
+	"github.com/bon5co/bermuda/v4/internal/improve"
 	"github.com/bon5co/bermuda/v4/internal/lockfile"
 	"github.com/bon5co/bermuda/v4/internal/runner"
 	"github.com/bon5co/bermuda/v4/internal/sched"
@@ -48,8 +49,10 @@ const (
 	boardJSONFlows      = 100 // flow files, by id
 	boardJSONThreads    = 50  // open threads, latest activity first
 	boardJSONALog       = 30  // A.LOG entries, newest first
-	boardJSONChecklists = 30  // checklists with something open, latest touch first
+	boardJSONChecklists = 30  // checklists with something open, latest touch first, and every one that waits on somebody
 	boardJSONItems      = 40  // open items of one checklist, blocked ones first
+	boardJSONTicked     = 40  // ticked items of one checklist, the last ones on the page
+	boardJSONImprove    = 30  // IMPROVE entries, newest first
 	boardJSONText       = 600 // characters of any one free-text field
 )
 
@@ -75,6 +78,7 @@ type boardSnapshot struct {
 	Threads    []boardThread    `json:"threads"`
 	Checklists []boardChecklist `json:"checklists"`
 	ALog       []boardALog      `json:"alog"`
+	Improve    []boardALog      `json:"improve"`
 	Totals     boardTotals      `json:"totals"`
 	// Errors names files that could not be read. What could be read is still in
 	// the lists: one bad file must not blank a board.
@@ -187,8 +191,10 @@ type boardChecklist struct {
 	Total   int        `json:"total"`
 	Blocked int        `json:"blocked"`
 	Updated *time.Time `json:"updated"`
-	// Open is the items not ticked yet, the blocked ones first.
-	Open []boardItem `json:"open"`
+	// Open is the items not ticked yet, the blocked ones first. Ticked is the others, in
+	// the order of the page; index is an item's place on it in both.
+	Open   []boardItem `json:"open"`
+	Ticked []boardItem `json:"ticked"`
 }
 
 type boardItem struct {
@@ -198,8 +204,11 @@ type boardItem struct {
 	Why       string `json:"why,omitempty"`
 }
 
+// boardALog is a card of A.LOG or of IMPROVE.
 type boardALog struct {
-	ID      string    `json:"id"`
+	ID string `json:"id"`
+	// Kind is discovery, mistake or recovery, for IMPROVE only.
+	Kind    string    `json:"kind,omitempty"`
 	Repo    string    `json:"repo"`
 	Branch  string    `json:"branch"`
 	Topic   string    `json:"topic"`
@@ -216,6 +225,7 @@ type boardTotals struct {
 	Threads    int `json:"threads"`
 	Checklists int `json:"checklists"`
 	ALog       int `json:"alog"`
+	Improve    int `json:"improve"`
 }
 
 // boardJSON prints the snapshot on one line.
@@ -241,7 +251,7 @@ func takeBoardSnapshot(ctx context.Context, now time.Time) (*boardSnapshot, erro
 		Schema: boardJSONSchema, GeneratedAt: now, Version: version.String(),
 		Bin: bin, StateDir: dir,
 		Runs: []boardRun{}, Jobs: []boardJob{}, Flows: []boardFlow{},
-		Threads: []boardThread{}, Checklists: []boardChecklist{}, ALog: []boardALog{},
+		Threads: []boardThread{}, Checklists: []boardChecklist{}, ALog: []boardALog{}, Improve: []boardALog{},
 		Errors: []string{},
 	}
 	snap.Backend = readBoardBackend()
@@ -299,13 +309,15 @@ func (b *boardSnapshot) readFiles() {
 		}
 		b.Totals.Checklists++
 		b.NeedsYou += c.Blocked
-		if len(b.Checklists) == boardJSONChecklists {
+		// One that waits on somebody is listed however old it is, like a run that does:
+		// it is counted in needs_you, and a number nobody can look behind is no use.
+		if len(b.Checklists) >= boardJSONChecklists && c.Blocked == 0 {
 			continue
 		}
 		b.Checklists = append(b.Checklists, boardChecklist{
 			Name: l.Name, Title: clip(l.Title), Repo: l.Repo, Branch: l.Branch,
 			Done: c.Done, Total: c.Total, Blocked: c.Blocked,
-			Updated: timeOrNil(l.Updated), Open: openItems(l),
+			Updated: timeOrNil(l.Updated), Open: openItems(l), Ticked: tickedItems(l),
 		})
 	}
 
@@ -314,10 +326,35 @@ func (b *boardSnapshot) readFiles() {
 		b.Errors = append(b.Errors, clip(err.Error()))
 	}
 	b.Totals.ALog = len(entries)
-	for _, e := range entries[:min(len(entries), boardJSONALog)] {
-		b.ALog = append(b.ALog, boardALog{ID: e.ID, Repo: e.Repo, Branch: e.Branch,
+	b.ALog = append(b.ALog, boardCards(entries, boardJSONALog)...)
+
+	lessons, err := improve.List(improve.Dir(stateDir()))
+	if err != nil {
+		b.Errors = append(b.Errors, clip(err.Error()))
+	}
+	b.Totals.Improve = len(lessons)
+	b.Improve = append(b.Improve, boardCards(lessons, boardJSONImprove)...)
+}
+
+// boardCards is the newest of a feed's entries.
+func boardCards(entries []alog.Entry, most int) []boardALog {
+	var out []boardALog
+	for _, e := range entries[:min(len(entries), most)] {
+		out = append(out, boardALog{ID: e.ID, Kind: e.Kind, Repo: e.Repo, Branch: e.Branch,
 			Topic: clip(e.Topic), Body: clip(e.Body), Created: e.Created})
 	}
+	return out
+}
+
+// tickedItems is the items of a page that are done, the last of them when there are many.
+func tickedItems(l checklist.List) []boardItem {
+	ticked := []boardItem{}
+	for _, it := range l.NumberedItems() {
+		if it.Done {
+			ticked = append(ticked, boardItem{Index: it.Index, Text: clip(it.Text)})
+		}
+	}
+	return ticked[max(0, len(ticked)-boardJSONTicked):]
 }
 
 // openItems is a page's unticked items, the ones waiting on somebody first, so

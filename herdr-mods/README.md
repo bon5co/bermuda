@@ -47,7 +47,7 @@ Mods are trusted code, so here is all of it. The pane runs two programs, both on
 this computer, and never reaches the network:
 
 - **`bermuda`**: `board --json` every 5 seconds while the window is visible,
-  `thread log` for a thread you are looking at, and, when you press a button,
+  `thread log` and `improve read` for what you are looking at, and, when you press a button,
   `job run`, `flow resume`, `flow close` or `start`.
 - **`hc`** (herdr-core): `run`, `wait`, `read` and `rm`, to give `job run` and
   `flow resume` a terminal of their own. They last as long as the work does, so they
