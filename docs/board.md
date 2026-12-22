@@ -228,6 +228,54 @@ that say where things are go with it. The caller's thread, name and run do not.
 `bermuda board-wide` and `bermuda board --pin` place the board in the older herdr
 terminal program. On the Herdr app they exit 1 and name `bermuda board`.
 
+## The board as JSON
+
+`bermuda board --json` prints what the board shows as one JSON document on one
+line and exits. It is for a program that draws its own board, such as the
+[Herdr app mod](../herdr-mods/README.md): one process per refresh.
+
+It is a read. It needs no terminal, starts no scheduler, opens no pane and asks no
+herdr anything. Where Bermuda has never run it reports an empty store, with
+`"fresh": true`, and creates nothing. A store that cannot be opened is an error on
+stderr and exit status 1; a single file that cannot be read is named in `errors`
+and everything else is still there.
+
+| field | what it holds | bound |
+|-------|---------------|-------|
+| `schema` | `1`; raised when a field changes meaning or goes away | |
+| `generated_at`, `version` | when it was read, and by which build | |
+| `bin`, `state_dir` | the program and the store, to run the same one again | |
+| `fresh` | there is no store yet | |
+| `scheduler` | `running`, and `stopped` after `bermuda stop` | |
+| `backend` | `name` (`tui` or `hc`) and `reason`, when the environment names one; `error` for a bad `BERMUDA_HERDR` | |
+| `needs_you` | how many runs and checklist items wait on a person, before any bound | |
+| `runs` | newest first: id, job, outcome, park reason, note, start, end, terminal, whether it is a flow run and its steps, space, thread | the newest 50, plus up to 50 running and 50 that need somebody, however old; 40 steps each |
+| `jobs` | favorites first: id, name, schedule as the board shows it, enabled, finished, next run, last run | 200 |
+| `flows` | by id: about, input, number of steps, last run; `error` for a file that does not parse | 100 |
+| `threads` | open ones, latest activity first, with their message counts | 50 |
+| `checklists` | those with something open: done, total, blocked, and the open items, blocked ones first | 30, with 40 items each |
+| `alog` | A.LOG entries, newest first | 30 |
+| `totals` | how many jobs, flows, threads, checklists and entries there are before the bounds | |
+| `errors` | files that could not be read | |
+
+Any free text is cut at 600 characters. Times are RFC 3339, and `null` where there
+is none: a paused job has no `next_run`, a run still going has no `ended_at`. A
+flow's last run is looked up among the runs listed.
+
+A run's `terminal` is the id its agent was given: `hc:t7` under herdr-core,
+`w1:t7` under the herdr TUI. A flow run has none of its own.
+
+### Which parked runs need you
+
+A parked run stays parked in the store for good, so `needs_you` on a run is
+narrower than its outcome. It is set while nobody has dealt with the run:
+
+- the same job, with the same input, has not finished since;
+- it is the newest one parked for that work; `earlier` counts the ones behind it;
+- its flow's space has not been closed (`bermuda flow close`, or closing it by hand);
+- its agent has not written a result after all;
+- its job still exists, or its agent is still waiting for an answer.
+
 ---
 
 [← back to the README](../README.md)

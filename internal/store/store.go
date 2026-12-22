@@ -808,6 +808,36 @@ func (s *Store) LastRuns(ctx context.Context) (map[string]Run, error) {
 	return out, rows.Err()
 }
 
+// Work is what a run was asked to do: a job, or a flow called directly, and the
+// input it was given. Two runs of the same work can stand in for each other; two
+// runs of one flow with different inputs cannot.
+type Work struct{ Job, Input string }
+
+// Work is what this run was asked to do.
+func (r Run) Work() Work { return Work{Job: r.JobID, Input: r.Input} }
+
+// LastDone returns when each piece of work last finished, by the start of the run
+// that did it. Work that never finished has no entry.
+func (s *Store) LastDone(ctx context.Context) (map[Work]time.Time, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT job_id, flow_input, MAX(started_at) FROM runs
+		WHERE outcome = ? GROUP BY job_id, flow_input`, OutcomeDone)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[Work]time.Time{}
+	for rows.Next() {
+		var w Work
+		var at int64
+		if err := rows.Scan(&w.Job, &w.Input, &at); err != nil {
+			return nil, err
+		}
+		out[w] = time.Unix(at, 0)
+	}
+	return out, rows.Err()
+}
+
 // LastRun returns the most recent run for a job, or ErrNotFound.
 func (s *Store) LastRun(ctx context.Context, jobID string) (*Run, error) {
 	runs, err := s.JobRuns(ctx, jobID, 1)

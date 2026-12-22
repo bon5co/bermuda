@@ -86,6 +86,7 @@ func usage() {
 Usage:
   bermuda board                       Open the board; from a shell with no terminal, in one of its own
   bermuda board --pin                 The older herdr terminal program only: open it there, unfocused
+  bermuda board --json                Print what it shows as one JSON document
   bermuda alog list [--json]         Recent agent updates, newest first
   bermuda alog write --repo <repo> --branch <branch> --topic <topic> --body <text>
   bermuda alog read|edit <id>        Read or edit a Markdown update (body <=50 words)

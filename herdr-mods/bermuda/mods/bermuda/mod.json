@@ -1,0 +1,13 @@
+{
+  "place": "none",
+  "title": "Bermuda",
+  "focusable": true,
+  "palette": [
+    {
+      "title": "Bermuda",
+      "command": "pane.split",
+      "args": { "direction": "right", "mod": "bermuda" },
+      "words": "board jobs runs flows threads checklists a.log agents scheduler"
+    }
+  ]
+}

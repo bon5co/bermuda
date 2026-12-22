@@ -1,0 +1,5 @@
+{
+  "global": {
+    "secondary-shift-j": { "command": "pane.split", "args": { "direction": "right", "mod": "bermuda" } }
+  }
+}
